@@ -37,14 +37,52 @@ export const submitRestaurantApplication = async (req, res) => {
     }
 
     if (!restaurantName || !managerName || !managerPhone || !email || !password || !address || !ownerAadhaar || !photos) {
-      return res.status(400).json({ message: 'All required fields and 6 photos must be provided.' });
+      return res.status(400).json({ message: 'All required fields and photos must be provided.' });
     }
 
-    // Check if pending application already exists for this email
-    let existingApp = await RestaurantApplication.findOne({ email: email.toLowerCase() });
-    if (existingApp && existingApp.status === 'pending') {
+    if (password.length < 8) {
+      return res.status(400).json({ message: 'Password must have at least 8 characters.' });
+    }
+
+    if (
+      !photos.cardBanner ||
+      !photos.front ||
+      !photos.tableSeating ||
+      !photos.kitchen ||
+      !photos.servedFood ||
+      !photos.menu
+    ) {
       return res.status(400).json({
-        message: 'An application with this email address is already pending admin approval.',
+        message: 'All 6 photos are required: Card Banner, Front, Table Seating, Kitchen, Served Food, and Menu.',
+      });
+    }
+
+    // Check if application already exists for this email - if so, update it instead of crashing
+    let existingApp = await RestaurantApplication.findOne({ email: email.toLowerCase() });
+    if (existingApp) {
+      existingApp.restaurantName = restaurantName;
+      existingApp.managerName = managerName;
+      existingApp.managerPhone = managerPhone;
+      existingApp.password = password;
+      existingApp.city = 'Bhopal';
+      existingApp.address = address;
+      existingApp.exactLocation = exactLocation || { address, lat: 23.2599, lng: 77.4126 };
+      existingApp.foodType = foodType || 'Veg & Non-Veg';
+      existingApp.category = category || 'casual_premium';
+      existingApp.gstin = gstin || '';
+      existingApp.fssaiNumber = fssaiNumber || '';
+      existingApp.fssaiImage = fssaiImage || '';
+      existingApp.fdaNumber = fdaNumber || '';
+      existingApp.ownerAadhaar = ownerAadhaar;
+      existingApp.photos = photos;
+      existingApp.status = 'pending';
+      existingApp.rejectionReason = '';
+      await existingApp.save();
+
+      return res.status(200).json({
+        success: true,
+        application: existingApp,
+        message: 'You have successfully applied to get registered for the platform. It needs admin approval to start. We will notify you once admin approves your registration.',
       });
     }
 
@@ -56,9 +94,9 @@ export const submitRestaurantApplication = async (req, res) => {
       password,
       city: 'Bhopal',
       address,
-      exactLocation,
-      foodType,
-      category,
+      exactLocation: exactLocation || { address, lat: 23.2599, lng: 77.4126 },
+      foodType: foodType || 'Veg & Non-Veg',
+      category: category || 'casual_premium',
       gstin: gstin || '',
       fssaiNumber: fssaiNumber || '',
       fssaiImage: fssaiImage || '',
@@ -74,7 +112,8 @@ export const submitRestaurantApplication = async (req, res) => {
       message: 'You have successfully applied to get registered for the platform. It needs admin approval to start. We will notify you once admin approves your registration.',
     });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    console.error('Error submitting restaurant application:', error);
+    res.status(500).json({ message: error.message || 'Failed to submit application. Please check details.' });
   }
 };
 

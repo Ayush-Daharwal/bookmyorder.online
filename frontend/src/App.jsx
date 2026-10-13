@@ -567,7 +567,10 @@ export default function App() {
       <AiFoodAssistant restaurantId={selectedRestaurantId} onOpenDetail={handleOpenDetail} />
 
       {/* Footer */}
-      <Footer onOpenAdminLogin={() => setCurrentTab('admin')} />
+      <Footer
+        onOpenAdminLogin={() => setCurrentTab('admin')}
+        isHomePage={currentTab === 'home'}
+      />
 
       {/* Auth Modal */}
       <AuthModal

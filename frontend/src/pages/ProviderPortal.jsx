@@ -1473,10 +1473,10 @@ export default function ProviderPortal({ user, onOpenAuth }) {
               <div className="bg-white/10 backdrop-blur-md p-4 rounded-2xl border border-white/20 text-center space-y-2 shrink-0">
                 <p className="text-xs text-sand-300 font-bold">Official Partner Support Email:</p>
                 <a
-                  href="mailto:bookmyorder.online@gmail.com"
+                  href="mailto:support.bookmyorder.online@gmail.com"
                   className="block text-sm font-black text-emerald-400 hover:underline"
                 >
-                  bookmyorder.online@gmail.com
+                  support.bookmyorder.online@gmail.com
                 </a>
               </div>
             </div>

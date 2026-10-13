@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import {
   X, CheckCircle2, ShieldCheck, Camera, Sparkles, Upload, AlertCircle,
-  Building, MapPin, Phone, Mail, FileText, Lock, RefreshCw, Award, Check
+  Building, MapPin, Phone, Mail, FileText, Lock, RefreshCw, Award, Check,
+  Eye, EyeOff, CheckCheck, HelpCircle
 } from 'lucide-react';
 import { submitRestaurantApplicationApi } from '../services/api';
 
@@ -11,6 +12,11 @@ export default function RestaurantRegistrationModal({ isOpen, onClose, onSuccess
   const [errorMessage, setErrorMessage] = useState('');
   const [isSuccessPopup, setIsSuccessPopup] = useState(false);
   const [restoredDraftNotice, setRestoredDraftNotice] = useState(false);
+
+  // Password & Confirmation States
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   // OTP Verification States
   const [phoneOtpSent, setPhoneOtpSent] = useState(false);
@@ -80,6 +86,9 @@ export default function RestaurantRegistrationModal({ isOpen, onClose, onSuccess
             ...parsed,
             city: 'Bhopal',
           }));
+          if (parsed.password) {
+            setConfirmPassword(parsed.password);
+          }
           if (parsed.savedStep) setStep(parsed.savedStep);
           setRestoredDraftNotice(true);
         } catch (e) {
@@ -126,7 +135,7 @@ export default function RestaurantRegistrationModal({ isOpen, onClose, onSuccess
     }));
   };
 
-  // Direct File Upload & Camera Capture Handler with 50MB Limit
+  // Direct File Upload & Camera Capture Handler with Client-Side Compression & 50MB Limit
   const handleFileUpload = (photoKey, file) => {
     if (!file) return;
     const maxSizeBytes = 50 * 1024 * 1024; // 50MB limit per photo
@@ -135,9 +144,45 @@ export default function RestaurantRegistrationModal({ isOpen, onClose, onSuccess
       return;
     }
     setErrorMessage('');
+
     const reader = new FileReader();
     reader.onload = (e) => {
-      handlePhotoChange(photoKey, e.target.result);
+      const img = new Image();
+      img.onload = () => {
+        // Compress image using HTML Canvas: max 1600px width/height, 0.82 JPEG quality
+        const maxWidth = 1600;
+        const maxHeight = 1600;
+        let width = img.width;
+        let height = img.height;
+
+        if (width > maxWidth || height > maxHeight) {
+          if (width > height) {
+            height = Math.round((height * maxWidth) / width);
+            width = maxWidth;
+          } else {
+            width = Math.round((width * maxHeight) / height);
+            height = maxHeight;
+          }
+        }
+
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, width, height);
+          const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.82);
+          handlePhotoChange(photoKey, compressedDataUrl);
+        } catch (canvasErr) {
+          // Fallback to raw dataURL if canvas fails
+          handlePhotoChange(photoKey, e.target.result);
+        }
+      };
+      img.onerror = () => {
+        // Fallback to raw dataURL
+        handlePhotoChange(photoKey, e.target.result);
+      };
+      img.src = e.target.result;
     };
     reader.readAsDataURL(file);
   };
@@ -163,6 +208,7 @@ export default function RestaurantRegistrationModal({ isOpen, onClose, onSuccess
   const clearDraft = () => {
     localStorage.removeItem('bmo_restaurant_reg_draft');
     setRestoredDraftNotice(false);
+    setConfirmPassword('');
     setFormData({
       restaurantName: '',
       managerName: '',
@@ -232,6 +278,12 @@ export default function RestaurantRegistrationModal({ isOpen, onClose, onSuccess
       if (!formData.managerName || !formData.managerPhone || !formData.email || !formData.password) {
         return setErrorMessage('Please fill in Manager Name, Phone, Email, and Password.');
       }
+      if (formData.password.length < 8) {
+        return setErrorMessage('Password must have at least 8 characters.');
+      }
+      if (formData.password !== confirmPassword) {
+        return setErrorMessage('Password and Confirm Password do not match.');
+      }
     } else if (step === 2) {
       if (!formData.restaurantName || !formData.address) {
         return setErrorMessage('Please enter Restaurant Name and Exact Address.');
@@ -245,7 +297,7 @@ export default function RestaurantRegistrationModal({ isOpen, onClose, onSuccess
       }
     } else if (step === 4) {
       if (!formData.photos.cardBanner || !formData.photos.front || !formData.photos.tableSeating || !formData.photos.kitchen || !formData.photos.servedFood || !formData.photos.menu) {
-        return setErrorMessage('Please attach all 6 photos required for registration (Max 50MB per photo).');
+        return setErrorMessage('Please attach all 6 photos required for registration.');
       }
     }
     setStep(step + 1);
@@ -255,6 +307,39 @@ export default function RestaurantRegistrationModal({ isOpen, onClose, onSuccess
   const handleSubmitApplication = async (e) => {
     e.preventDefault();
     setErrorMessage('');
+
+    // Pre-flight check across all steps to prevent submitting incomplete data
+    if (!formData.managerName || !formData.managerPhone || !formData.email || !formData.password) {
+      setStep(1);
+      return setErrorMessage('Please fill in Manager Name, Phone, Email, and Password.');
+    }
+    if (formData.password.length < 8) {
+      setStep(1);
+      return setErrorMessage('Password must have at least 8 characters.');
+    }
+    if (formData.password !== confirmPassword) {
+      setStep(1);
+      return setErrorMessage('Password and Confirm Password do not match.');
+    }
+    if (!formData.restaurantName || !formData.address) {
+      setStep(2);
+      return setErrorMessage('Please enter Restaurant Name and Exact Address.');
+    }
+    if (!formData.ownerAadhaar) {
+      setStep(3);
+      return setErrorMessage("Owner's Aadhaar Number is required for verification.");
+    }
+    if (
+      !formData.photos.cardBanner ||
+      !formData.photos.front ||
+      !formData.photos.tableSeating ||
+      !formData.photos.kitchen ||
+      !formData.photos.servedFood ||
+      !formData.photos.menu
+    ) {
+      setStep(4);
+      return setErrorMessage('Please attach all 6 photos required for registration before submitting.');
+    }
 
     // Validate Terms Checkboxes
     const allTermsAccepted = Object.values(formData.terms).every((val) => val === true);
@@ -297,7 +382,9 @@ export default function RestaurantRegistrationModal({ isOpen, onClose, onSuccess
         if (onSuccess) onSuccess(res.data.application);
       }
     } catch (err) {
-      setErrorMessage(err.response?.data?.message || 'Failed to submit application. Please check details.');
+      console.error('Registration submission error:', err);
+      const backendMsg = err.response?.data?.message;
+      setErrorMessage(backendMsg || 'Failed to submit application. Please check details.');
     } finally {
       setLoading(false);
     }
@@ -340,6 +427,9 @@ export default function RestaurantRegistrationModal({ isOpen, onClose, onSuccess
             <div className="pt-2 border-t border-emerald-200 text-slate-600 space-y-1">
               <p>📩 Notification Email: <strong className="text-slate-900">{formData.email}</strong></p>
               <p>📱 Notification SMS: <strong className="text-slate-900">{formData.managerPhone}</strong></p>
+              <p className="pt-1 text-[11px] text-emerald-800">
+                💬 Need help? Contact official partner support: <a href="mailto:support.bookmyorder.online@gmail.com" className="font-bold underline text-emerald-950">support.bookmyorder.online@gmail.com</a>
+              </p>
             </div>
           </div>
 
@@ -551,16 +641,85 @@ export default function RestaurantRegistrationModal({ isOpen, onClose, onSuccess
                   )}
                 </div>
 
-                {/* Password */}
-                <div>
-                  <label className="block font-bold text-slate-800 mb-1">Account Password (For Partner Dashboard Sign-In) *</label>
-                  <input
-                    type="password"
-                    value={formData.password}
-                    onChange={(e) => handleInputChange('password', e.target.value)}
-                    placeholder="Set account password"
-                    className="w-full px-4 py-3 rounded-xl border border-sand-300 focus:outline-none focus:ring-2 focus:ring-forest-800"
-                  />
+                {/* Password with 8-character rule, Eye toggle & Confirm Password */}
+                <div className="space-y-4 pt-1 border-t border-sand-200">
+                  <div>
+                    <div className="flex justify-between items-center mb-1">
+                      <label className="block font-bold text-slate-800">
+                        Account Password (For Partner Dashboard Sign-In) *
+                      </label>
+                      <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                        formData.password.length >= 8
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-amber-100 text-amber-800'
+                      }`}>
+                        {formData.password.length >= 8 ? '✓ Min 8 chars' : `${formData.password.length}/8 chars`}
+                      </span>
+                    </div>
+
+                    <div className="relative">
+                      <input
+                        type={showPassword ? 'text' : 'password'}
+                        value={formData.password}
+                        onChange={(e) => handleInputChange('password', e.target.value)}
+                        placeholder="Create password (minimum 8 characters)"
+                        className="w-full pl-4 pr-11 py-3 rounded-xl border border-sand-300 focus:outline-none focus:ring-2 focus:ring-forest-800 text-sm font-medium"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1 cursor-pointer"
+                        title={showPassword ? 'Hide password' : 'Show password'}
+                      >
+                        {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                      </button>
+                    </div>
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      <span className="font-semibold text-forest-800">Rule:</span> Password must have at least 8 characters. (No other restrictions)
+                    </p>
+                  </div>
+
+                  {/* Confirm Password */}
+                  <div>
+                    <div className="flex justify-between items-center mb-1">
+                      <label className="block font-bold text-slate-800">
+                        Confirm Account Password *
+                      </label>
+                      {confirmPassword && (
+                        <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                          formData.password === confirmPassword && confirmPassword.length >= 8
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-red-100 text-red-700'
+                        }`}>
+                          {formData.password === confirmPassword && confirmPassword.length >= 8
+                            ? '✓ Passwords Match'
+                            : 'Passwords do not match'}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="relative">
+                      <input
+                        type={showConfirmPassword ? 'text' : 'password'}
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        placeholder="Re-enter password to confirm"
+                        className={`w-full pl-4 pr-11 py-3 rounded-xl border ${
+                          confirmPassword && formData.password !== confirmPassword
+                            ? 'border-red-300 focus:ring-red-500'
+                            : 'border-sand-300 focus:ring-forest-800'
+                        } focus:outline-none focus:ring-2 text-sm font-medium`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1 cursor-pointer"
+                        title={showConfirmPassword ? 'Hide password' : 'Show password'}
+                      >
+                        {showConfirmPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
             )}
@@ -759,6 +918,63 @@ export default function RestaurantRegistrationModal({ isOpen, onClose, onSuccess
                     placeholder="e.g. FDA-MP-89712"
                     className="w-full px-4 py-3 rounded-xl border border-sand-300 focus:outline-none"
                   />
+                </div>
+
+                {/* Benefits Banner for Providing GSTIN, FSSAI, or FDA Approval */}
+                <div className="mt-4 p-4 sm:p-5 bg-gradient-to-br from-amber-50/90 via-orange-50/70 to-emerald-50/80 rounded-2xl border border-amber-200/90 shadow-sm space-y-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-amber-500 to-[#FF5722] text-white flex items-center justify-center shadow-md shadow-orange-500/20 font-extrabold text-sm shrink-0">
+                      ✨
+                    </div>
+                    <div>
+                      <h4 className="text-xs sm:text-sm font-black text-slate-900 tracking-tight flex items-center gap-1.5">
+                        Multiple Benefits of Providing GSTIN, FSSAI, or FDA Approval
+                        <span className="text-[10px] bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full font-extrabold">Recommended</span>
+                      </h4>
+                      <p className="text-[11px] text-slate-600">
+                        While optional at initial registration, submitting official licenses unlocks exclusive platform advantages:
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 text-slate-700">
+                    <div className="flex items-start gap-2.5 bg-white/85 p-3 rounded-xl border border-sand-200 shadow-2xs">
+                      <span className="text-base shrink-0">🛡️</span>
+                      <div>
+                        <p className="font-extrabold text-slate-900 text-[11px]">Government Verified Partner Badge</p>
+                        <p className="text-[10px] text-slate-500 leading-snug">Displays an authentic blue trust seal on your restaurant listing, boosting customer booking confidence by 40%.</p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-start gap-2.5 bg-white/85 p-3 rounded-xl border border-sand-200 shadow-2xs">
+                      <span className="text-base shrink-0">🚀</span>
+                      <div>
+                        <p className="font-extrabold text-slate-900 text-[11px]">Boosted Search & Homepage Ranking</p>
+                        <p className="text-[10px] text-slate-500 leading-snug">Verified kitchens receive prioritized listing in customer discovery filters and prime spotlight carousels.</p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-start gap-2.5 bg-white/85 p-3 rounded-xl border border-sand-200 shadow-2xs">
+                      <span className="text-base shrink-0">💳</span>
+                      <div>
+                        <p className="font-extrabold text-slate-900 text-[11px]">Lower Commission & Instant Payouts</p>
+                        <p className="text-[10px] text-slate-500 leading-snug">Qualify for discounted platform commission rates and same-day direct bank settlement cycles.</p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-start gap-2.5 bg-white/85 p-3 rounded-xl border border-sand-200 shadow-2xs">
+                      <span className="text-base shrink-0">🏢</span>
+                      <div>
+                        <p className="font-extrabold text-slate-900 text-[11px]">Corporate Orders & VIP Pre-Reservations</p>
+                        <p className="text-[10px] text-slate-500 leading-snug">Exclusive access to high-value company catering orders, bulk dining reservations, and official event requests.</p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="p-2.5 bg-emerald-100/60 rounded-xl border border-emerald-200/60 flex items-center gap-2 text-[11px] text-emerald-950 font-semibold">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                    <span>⚡ Fast-Track 24h Approval: Verified license applications are expedited in our review queue!</span>
+                  </div>
                 </div>
               </div>
             )}
