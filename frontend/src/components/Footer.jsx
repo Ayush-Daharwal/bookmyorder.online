@@ -1,7 +1,7 @@
 import React from 'react';
-import { ShieldCheck, Heart, ArrowUpRight } from 'lucide-react';
+import { ShieldCheck, Heart, ArrowUpRight, Mail, Headphones } from 'lucide-react';
 
-export default function Footer({ onOpenAdminLogin }) {
+export default function Footer({ onOpenAdminLogin, isHomePage = false }) {
   return (
     <footer className="bg-forest-900 text-sand-100 pt-16 pb-12 border-t border-forest-800">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -41,25 +41,51 @@ export default function Footer({ onOpenAdminLogin }) {
             </ul>
           </div>
 
-          {/* Platform Access */}
+          {/* Platform Access / Support */}
           <div>
-            <h4 className="font-bold text-white mb-4 text-base">Super Admin Portal</h4>
-            <p className="text-xs text-sand-200 mb-4 leading-relaxed">
-              Restricted management suite for 20+ analytical parameters, payouts & moderation.
-            </p>
-            <button
-              onClick={onOpenAdminLogin}
-              className="w-full bg-forest-800 hover:bg-forest-700 text-terracotta-500 font-bold py-2.5 px-4 rounded-xl border border-forest-700 transition-all text-sm flex items-center justify-center gap-2"
-            >
-              <ShieldCheck className="w-4 h-4" />
-              Super Admin Console
-            </button>
+            {isHomePage ? (
+              <>
+                <h4 className="font-bold text-white mb-4 text-base">Super Admin Portal</h4>
+                <p className="text-xs text-sand-200 mb-4 leading-relaxed">
+                  Restricted management suite for 20+ analytical parameters, payouts & moderation.
+                </p>
+                <button
+                  onClick={onOpenAdminLogin}
+                  className="w-full bg-forest-800 hover:bg-forest-700 text-terracotta-500 font-bold py-2.5 px-4 rounded-xl border border-forest-700 transition-all text-sm flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  Super Admin Console
+                </button>
+              </>
+            ) : (
+              <>
+                <h4 className="font-bold text-white mb-4 text-base flex items-center gap-2">
+                  <Headphones className="w-4 h-4 text-emerald-400" /> Official Support Partner
+                </h4>
+                <p className="text-xs text-sand-200 mb-3 leading-relaxed">
+                  Have questions regarding table bookings, orders, or restaurant listings in Bhopal? We are here to help.
+                </p>
+                <a
+                  href="mailto:support.bookmyorder.online@gmail.com"
+                  className="inline-flex items-center gap-2 px-3 py-2.5 rounded-xl bg-forest-800 hover:bg-forest-700 text-emerald-400 font-bold text-xs border border-forest-700 transition-all break-all"
+                >
+                  <Mail className="w-3.5 h-3.5 shrink-0 text-emerald-400" />
+                  <span>support.bookmyorder.online@gmail.com</span>
+                </a>
+              </>
+            )}
           </div>
 
         </div>
 
         <div className="pt-8 flex flex-col sm:flex-row items-center justify-between text-xs text-sand-200 gap-4">
-          <p>© 2026 bookmyorder.online. All Rights Reserved.</p>
+          <div className="flex flex-col sm:flex-row items-center gap-2 sm:gap-4 text-center sm:text-left">
+            <p>© 2026 bookmyorder.online. All Rights Reserved.</p>
+            <span className="hidden sm:inline text-forest-700">|</span>
+            <p className="text-sand-300">
+              Support Partner: <a href="mailto:support.bookmyorder.online@gmail.com" className="text-emerald-400 hover:underline font-semibold">support.bookmyorder.online@gmail.com</a>
+            </p>
+          </div>
           <div className="flex items-center gap-6">
             <span>Privacy Policy</span>
             <span>Terms of Service</span>
