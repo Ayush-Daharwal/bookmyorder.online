@@ -3,6 +3,7 @@ import {
   getRestaurants,
   getRestaurantById,
   checkRestaurantAvailability,
+  getRestaurantAvailableSlots,
   createBooking,
   addFoodToBooking,
   getMyHistory,
@@ -14,6 +15,7 @@ const router = express.Router();
 
 router.get('/restaurants', getRestaurants);
 router.get('/restaurants/:id/check-availability', checkRestaurantAvailability);
+router.get('/restaurants/:id/available-slots', getRestaurantAvailableSlots);
 router.get('/restaurants/:id', getRestaurantById);
 router.post('/bookings', protect, createBooking);
 router.post('/bookings/:id/add-food', protect, addFoodToBooking);

@@ -35,6 +35,11 @@ const restaurantSchema = new mongoose.Schema(
       type: String,
       required: true,
     },
+    location: {
+      lat: { type: Number, default: 23.2599 },
+      lng: { type: Number, default: 77.4126 },
+      area: { type: String, default: '' },
+    },
     cuisine: {
       type: [String],
       default: ['North Indian', 'Continental'],
@@ -50,6 +55,13 @@ const restaurantSchema = new mongoose.Schema(
     seatingCapacity: {
       totalTables: { type: Number, default: 15 },
       totalSeats: { type: Number, default: 60 },
+    },
+    seatingBreakdown: {
+      corner: { type: Number, default: 3 },
+      window: { type: Number, default: 3 },
+      booth: { type: Number, default: 2 },
+      center: { type: Number, default: 4 },
+      terrace: { type: Number, default: 3 },
     },
     avgCostForTwo: {
       type: Number,
@@ -87,6 +99,37 @@ const restaurantSchema = new mongoose.Schema(
       type: Boolean,
       default: true,
     },
+    isSuspended: {
+      type: Boolean,
+      default: false,
+    },
+    suspendedAt: {
+      type: Date,
+    },
+    suspensionReason: {
+      type: String,
+      default: '',
+    },
+    isOnboarded: {
+      type: Boolean,
+      default: true,
+    },
+    tablePricing: {
+      basePrice: { type: Number, default: 0 },
+      pricePerHour: { type: Number, default: 0 },
+      ratesByTime: {
+        type: Map,
+        of: Number,
+        default: {},
+      },
+    },
+    deOnboarding: {
+      isScheduled: { type: Boolean, default: false },
+      scheduledDate: { type: Date },
+      noticeSentAt: { type: Date },
+      customNoticeMessage: { type: String, default: '' },
+      removalGraceDays: { type: Number, default: 7 },
+    },
     isPureVeg: {
       type: Boolean,
       default: false,
@@ -106,5 +149,9 @@ const restaurantSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+restaurantSchema.index({ city: 1, isActive: 1, isOnboarded: 1 });
+restaurantSchema.index({ tier: 1 });
+restaurantSchema.index({ isPromoted: -1, rating: -1 });
 
 export const Restaurant = mongoose.model('Restaurant', restaurantSchema);

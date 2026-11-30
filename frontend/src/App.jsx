@@ -65,6 +65,12 @@ export default function App() {
     if (user && (user.role === 'customer' || user.role === 'user') && currentTab === 'provider') {
       setCurrentTab('home');
     }
+    if (user && user.role === 'provider' && (currentTab === 'home' || currentTab === 'restaurants')) {
+      setCurrentTab('provider');
+    }
+    if (user && user.role === 'admin' && (currentTab === 'home' || currentTab === 'restaurants')) {
+      setCurrentTab('admin');
+    }
   }, [user, currentTab]);
 
   const checkUser = async () => {
@@ -83,6 +89,7 @@ export default function App() {
       const params = {};
       const city = location.split(',')[0].trim();
       if (city) params.city = city;
+      if (location) params.locationText = location;
       if (selectedTier !== 'all') params.tier = selectedTier;
       if (search) params.search = search;
       const res = await getRestaurantsApi(params);
@@ -90,6 +97,7 @@ export default function App() {
       fetched.sort((a, b) => {
         if (a.isPromoted && !b.isPromoted) return -1;
         if (!a.isPromoted && b.isPromoted) return 1;
+        if (a.distance !== null && b.distance !== null) return a.distance - b.distance;
         return 0;
       });
       setRestaurants(fetched);
@@ -127,7 +135,7 @@ export default function App() {
       />
 
       {/* Main Content Area */}
-      <main className="flex-1">
+      <main className="flex-1 pb-20 md:pb-0">
         
         {currentTab === 'home' && (
           <div>
@@ -493,8 +501,8 @@ export default function App() {
 
                           <div className="pt-2 border-t border-sand-100 flex items-center justify-between text-xs font-bold text-slate-700">
                             <span>₹{rest.avgCostForTwo || 800} <span className="text-[10px] text-slate-400 font-normal">for two</span></span>
-                            <span className="text-[10px] text-[#14382B] bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
-                              {(1.1 + index * 0.8).toFixed(1)} km away
+                            <span className="text-[10px] text-[#14382B] bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200 font-bold">
+                              {rest.distance !== null && rest.distance !== undefined ? `${rest.distance} km away` : '📍 Nearby'}
                             </span>
                           </div>
                         </div>
@@ -570,6 +578,7 @@ export default function App() {
       <Footer
         onOpenAdminLogin={() => setCurrentTab('admin')}
         isHomePage={currentTab === 'home'}
+        user={user}
       />
 
       {/* Auth Modal */}

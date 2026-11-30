@@ -3,7 +3,7 @@ import {
   Utensils, Calendar, Clock, Users, ShieldCheck, MapPin, ChevronLeft, ChevronRight,
   Plus, Minus, ShoppingBag, CheckCircle2, AlertCircle, Sparkles, MessageSquare, Search, Filter
 } from 'lucide-react';
-import { getRestaurantByIdApi, createBookingApi, checkRestaurantAvailabilityApi } from '../services/api';
+import { getRestaurantByIdApi, createBookingApi, checkRestaurantAvailabilityApi, getRestaurantAvailableSlotsApi } from '../services/api';
 import CashfreeCheckoutModal from '../components/CashfreeCheckoutModal';
 import DigitalReceiptModal from '../components/DigitalReceiptModal';
 import PastTimeModal from '../components/PastTimeModal';
@@ -38,12 +38,64 @@ export default function RestaurantDetailPage({
   const [isPastTimeModalOpen, setIsPastTimeModalOpen] = useState(false);
   const [isTableUnavailableModalOpen, setIsTableUnavailableModalOpen] = useState(false);
   const [nearestSlots, setNearestSlots] = useState(['08:00 PM', '08:30 PM', '09:00 PM']);
+  const [availableSlots, setAvailableSlots] = useState([]);
+  const [bookedTablesBySlot, setBookedTablesBySlot] = useState({});
+  const [slotsLoading, setSlotsLoading] = useState(false);
+
+  // Seating Preference State for Automatic Table Allocation (Defaults to Best Available)
+  const [seatingPreference, setSeatingPreference] = useState('Any Available Table');
+  const [preferenceAvailabilityBySlot, setPreferenceAvailabilityBySlot] = useState({});
 
   useEffect(() => {
     if (initialDate) setBookingDate(initialDate);
     if (initialTime) setTimeSlot(initialTime);
     if (initialGuests) setGuestCount(parseInt(initialGuests) || 2);
   }, [initialDate, initialTime, initialGuests]);
+
+  useEffect(() => {
+    if (restaurantId && bookingDate) {
+      fetchAvailableSlots(bookingDate);
+    }
+  }, [restaurantId, bookingDate]);
+
+  const fetchAvailableSlots = async (date) => {
+    if (!restaurantId) return;
+    setSlotsLoading(true);
+    try {
+      const res = await getRestaurantAvailableSlotsApi(restaurantId, { date });
+      if (res.data && res.data.availableSlots) {
+        setAvailableSlots(res.data.availableSlots);
+        if (res.data.bookedTablesBySlot) {
+          setBookedTablesBySlot(res.data.bookedTablesBySlot);
+        }
+        if (res.data.preferenceAvailabilityBySlot) {
+          setPreferenceAvailabilityBySlot(res.data.preferenceAvailabilityBySlot);
+        }
+        if (res.data.availableSlots.length > 0 && !res.data.availableSlots.includes(timeSlot)) {
+          setTimeSlot(res.data.availableSlots[0]);
+        }
+      }
+    } catch (err) {
+      console.error('Fetch available slots error:', err);
+    } finally {
+      setSlotsLoading(false);
+    }
+  };
+
+  // Live seating preference availability for the currently active slot
+  const currentSlotPrefData = timeSlot && preferenceAvailabilityBySlot[timeSlot] 
+    ? preferenceAvailabilityBySlot[timeSlot].preferenceAvailability 
+    : null;
+
+  // Auto-switch away from preference if it becomes unavailable in chosen slot
+  useEffect(() => {
+    if (currentSlotPrefData && seatingPreference !== 'Any Available Table') {
+      const curPref = currentSlotPrefData[seatingPreference];
+      if (curPref && curPref.isAvailable === false) {
+        setSeatingPreference('Any Available Table');
+      }
+    }
+  }, [timeSlot, bookingDate, preferenceAvailabilityBySlot, seatingPreference]);
   
   // Interactive Menu Filter & Search State
   const [menuSearch, setMenuSearch] = useState('');
@@ -118,6 +170,12 @@ export default function RestaurantDetailPage({
     }
     try {
       const res = await checkRestaurantAvailabilityApi(restaurantId, { date, time });
+      if (res.data && res.data.preferenceAvailability) {
+        setPreferenceAvailabilityBySlot((prev) => ({
+          ...prev,
+          [time]: { preferenceAvailability: res.data.preferenceAvailability },
+        }));
+      }
       if (res.data && res.data.isAvailable === false) {
         setNearestSlots(res.data.nearestSlots || ['08:00 PM', '08:30 PM', '09:00 PM']);
         setIsTableUnavailableModalOpen(true);
@@ -227,6 +285,7 @@ export default function RestaurantDetailPage({
         guestCount,
         durationMinutes: finalDurationNum,
         tablePrice: (mode === 'table_only' || mode === 'table_and_food') ? tablePrice : 0,
+        seatingPreference,
         specialRequests,
         items: itemsPayload,
         prepTargetTime: timeSlot,
@@ -234,6 +293,8 @@ export default function RestaurantDetailPage({
 
       const bookingObj = {
         ...(res.data.booking || {}),
+        tableNumber: mode === 'canteen_preorder' ? 'No table reservation' : (res.data.booking?.tableNumber || 'Auto-Allocated Table'),
+        seatingPreference,
         restaurantId: res.data.booking?.restaurantId || data?.restaurant,
         durationMinutes: finalDurationNum,
         tablePrice: (mode === 'table_only' || mode === 'table_and_food') ? tablePrice : 0,
@@ -457,6 +518,157 @@ export default function RestaurantDetailPage({
                     Table + Food Bill
                   </span>
                 </button>
+              </div>
+            </div>
+          )}
+
+          {/* AUTOMATIC TABLE ALLOCATION WITH SEATING PREFERENCE (Shown ONLY in 'Book Only Table' mode) */}
+          {mode === 'table_only' && (
+            <div className="bg-white rounded-3xl p-6 shadow-md border border-sand-200 space-y-4 text-xs">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-sand-200 pb-3">
+                <div>
+                  <h3 className="font-extrabold text-forest-900 text-base flex items-center gap-2">
+                    🪑 Seating Preference & Table Allocation
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    We automatically assign the best available table for your party. Choose your preferred seating atmosphere below:
+                  </p>
+                </div>
+                <span className="bg-emerald-100 text-emerald-800 text-[11px] font-extrabold px-3 py-1 rounded-full border border-emerald-200 self-start sm:self-auto">
+                  ⚡ Auto-Assigned by System
+                </span>
+              </div>
+
+              {/* Seating Preference Selector Pills */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                {[
+                  { id: 'Corner Table', icon: '🛋️', label: 'Corner Table', desc: 'Quiet, private & cozy atmosphere' },
+                  { id: 'Window View', icon: '🪟', label: 'Window View', desc: 'Scenic view & natural ambient light' },
+                  { id: 'Booth / Quiet Area', icon: '👑', label: 'Quiet Luxury Booth', desc: 'Cushioned luxury sofa seating' },
+                  { id: 'Center Dining Hall', icon: '🍽️', label: 'Center Hall', desc: 'Spacious family dining in main hall' },
+                  { id: 'Balcony / Terrace', icon: '🌿', label: 'Balcony / Terrace', desc: 'Open-air breeze ambiance' },
+                  { id: 'Any Available Table', icon: '✨', label: 'Best Available', desc: 'Optimal table allocated instantly' },
+                ].map((pref) => {
+                  const prefInfo = currentSlotPrefData?.[pref.id];
+                  const isAvailable = prefInfo ? prefInfo.isAvailable : true;
+                  const remainingCount = prefInfo?.remaining;
+                  const isSelected = seatingPreference === pref.id;
+
+                  // Dynamic live status badge based on remaining tables
+                  let availabilityBadge = null;
+                  if (prefInfo) {
+                    if (!isAvailable || remainingCount <= 0) {
+                      availabilityBadge = (
+                        <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 border border-rose-200">
+                          ✕ Not Available
+                        </span>
+                      );
+                    } else if (remainingCount === 1) {
+                      availabilityBadge = (
+                        <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 animate-pulse">
+                          ⚡ Only 1 left
+                        </span>
+                      );
+                    } else if (remainingCount === 2) {
+                      availabilityBadge = (
+                        <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-200">
+                          ⚡ Only 2 left
+                        </span>
+                      );
+                    } else if (remainingCount === 3) {
+                      availabilityBadge = (
+                        <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-200">
+                          ⚡ Only 3 left
+                        </span>
+                      );
+                    } else {
+                      if (pref.id === 'Any Available Table') {
+                        availabilityBadge = (
+                          <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900 border border-emerald-200">
+                            ✨ {remainingCount} tables open
+                          </span>
+                        );
+                      } else {
+                        availabilityBadge = (
+                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200">
+                            ✔ Available
+                          </span>
+                        );
+                      }
+                    }
+                  } else {
+                    availabilityBadge = (
+                      <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-sand-100 text-slate-600">
+                        {pref.id === 'Any Available Table' ? '✨ Best Available' : '✔ Available'}
+                      </span>
+                    );
+                  }
+
+                  return (
+                    <button
+                      key={pref.id}
+                      type="button"
+                      disabled={!isAvailable}
+                      onClick={() => {
+                        if (isAvailable) setSeatingPreference(pref.id);
+                      }}
+                      className={`p-3 rounded-2xl border text-left transition-all flex flex-col justify-between ${
+                        !isAvailable
+                          ? 'bg-slate-100/80 text-slate-400 border-slate-200 cursor-not-allowed opacity-60'
+                          : isSelected
+                          ? 'bg-forest-900 text-white border-forest-900 shadow-md ring-2 ring-forest-900/20 cursor-pointer'
+                          : 'bg-sand-50/80 hover:bg-sand-100 text-slate-800 border-sand-200 cursor-pointer'
+                      }`}
+                    >
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-base">{pref.icon}</span>
+                          {availabilityBadge}
+                        </div>
+                        <p className={`font-black text-xs ${!isAvailable ? 'text-slate-400 line-through' : isSelected ? 'text-white' : 'text-slate-900'}`}>
+                          {pref.label}
+                        </p>
+                        <p className={`text-[10px] ${!isAvailable ? 'text-slate-400' : isSelected ? 'text-sand-200' : 'text-slate-500'}`}>
+                          {pref.desc}
+                        </p>
+                      </div>
+
+                      <div className="mt-2.5 flex items-center justify-between pt-1 border-t border-sand-200/40">
+                        <span className={`text-[9px] font-bold px-2 py-0.5 rounded-md ${
+                          !isAvailable
+                            ? 'bg-slate-200 text-slate-500 font-bold'
+                            : isSelected
+                            ? 'bg-emerald-600 text-white font-black'
+                            : 'bg-white text-slate-600 border border-sand-200'
+                        }`}>
+                          {!isAvailable ? 'Sold Out' : isSelected ? '✓ Selected' : 'Select'}
+                        </span>
+                        {prefInfo?.total !== undefined && (
+                          <span className={`text-[9px] font-medium ${isSelected ? 'text-sand-200' : 'text-slate-400'}`}>
+                            {pref.id === 'Any Available Table' ? `Venue: ${prefInfo.total}` : `Total: ${prefInfo.total}`}
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Auto Allocation Guarantee Note */}
+              <div className="bg-sand-50 p-3.5 rounded-2xl border border-sand-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-[11px]">
+                <div className="flex items-center gap-2">
+                  <span className="w-6 h-6 rounded-lg bg-emerald-600 text-white font-black flex items-center justify-center text-xs shrink-0">
+                    ✔
+                  </span>
+                  <span className="font-semibold text-slate-700">
+                    {seatingPreference === 'Any Available Table' ? (
+                      <>Preference: <strong className="text-forest-900">Best Available Table</strong>. We automatically allocate the optimal open seat upon confirmation.</>
+                    ) : (
+                      <>Preference Locked: <strong className="text-forest-900">{seatingPreference}</strong>. Your reserved table in this zone is guaranteed upon confirmation.</>
+                    )}
+                  </span>
+                </div>
+                <span className="font-extrabold text-emerald-800 shrink-0">Table Fee: ₹{tablePrice}</span>
               </div>
             </div>
           )}
@@ -714,9 +926,16 @@ export default function RestaurantDetailPage({
                               </span>
                             </div>
 
-                            <span className="inline-block text-[10px] font-bold text-slate-500 bg-sand-100 px-2 py-0.5 rounded-md">
-                              {item.category || 'Main Course'}
-                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <span className="inline-block text-[10px] font-bold text-slate-500 bg-sand-100 px-2 py-0.5 rounded-md">
+                                {item.category || 'Main Course'}
+                              </span>
+                              {item.isAvailable === false && (
+                                <span className="inline-block text-[10px] font-black text-rose-700 bg-rose-100 px-2 py-0.5 rounded-md border border-rose-200">
+                                  🚫 Out of Stock
+                                </span>
+                              )}
+                            </div>
                             <p className="text-xs text-slate-500 line-clamp-2">{item.description}</p>
                           </div>
                         </div>
@@ -731,23 +950,29 @@ export default function RestaurantDetailPage({
                             )}
                           </div>
 
-                          {/* Add Buttons for Full and Half */}
-                          <div className="flex items-center gap-1.5">
-                            {item.pricing?.half > 0 && (
+                          {/* Add Buttons or Out of Stock State */}
+                          {item.isAvailable === false ? (
+                            <span className="px-3 py-1.5 rounded-xl bg-sand-200 text-slate-500 font-black text-xs cursor-not-allowed">
+                              Out of Stock
+                            </span>
+                          ) : (
+                            <div className="flex items-center gap-1.5">
+                              {item.pricing?.half > 0 && (
+                                <button
+                                  onClick={() => handleAddToCart(item, 'half')}
+                                  className="bg-sand-100 hover:bg-sand-200 text-forest-900 font-bold px-3 py-1.5 rounded-xl transition-all text-xs cursor-pointer"
+                                >
+                                  + Half
+                                </button>
+                              )}
                               <button
-                                onClick={() => handleAddToCart(item, 'half')}
-                                className="bg-sand-100 hover:bg-sand-200 text-forest-900 font-bold px-3 py-1.5 rounded-xl transition-all text-xs cursor-pointer"
+                                onClick={() => handleAddToCart(item, 'full')}
+                                className="gradient-orange-btn text-white font-bold px-3 py-1.5 rounded-xl shadow transition-all text-xs cursor-pointer"
                               >
-                                + Half
+                                + Add Full
                               </button>
-                            )}
-                            <button
-                              onClick={() => handleAddToCart(item, 'full')}
-                              className="gradient-orange-btn text-white font-bold px-3 py-1.5 rounded-xl shadow transition-all text-xs cursor-pointer"
-                            >
-                              + Add Full
-                            </button>
-                          </div>
+                            </div>
+                          )}
                         </div>
                       </div>
                     ))}
@@ -807,31 +1032,35 @@ export default function RestaurantDetailPage({
                   placeholder="e.g. 07:30 PM or 04:15 PM"
                   className="w-full px-3 py-2.5 rounded-xl border border-sand-300 font-extrabold text-xs bg-white text-forest-900 shadow-sm focus:ring-2 focus:ring-[#14382B]"
                 />
-                <div className="flex flex-wrap gap-1 mt-1.5 text-[10px]">
-                  {['01:00 PM', '02:30 PM', '07:30 PM', '08:30 PM', '09:15 PM'].map((slot) => (
-                    <button
-                      key={slot}
-                      type="button"
-                      onClick={() => {
-                        setTimeSlot(slot);
-                        if (isPastDateTime(bookingDate, slot)) {
-                          setIsPastTimeModalOpen(true);
-                        } else {
+                <div className="flex flex-wrap gap-1 mt-1.5 text-[10px] max-h-28 overflow-y-auto no-scrollbar">
+                  {slotsLoading ? (
+                    <span className="text-slate-400 italic text-[10px]">Checking upcoming open slots...</span>
+                  ) : availableSlots.length > 0 ? (
+                    availableSlots.map((slot) => (
+                      <button
+                        key={slot}
+                        type="button"
+                        onClick={() => {
+                          setTimeSlot(slot);
                           handleCheckSlotAvailability(bookingDate, slot);
-                        }
-                      }}
-                      className={`px-2 py-0.5 rounded-md border font-semibold cursor-pointer transition-all ${
-                        timeSlot === slot
-                          ? 'bg-[#14382B] text-white border-[#14382B]'
-                          : 'bg-sand-50 text-slate-700 border-sand-200 hover:bg-sand-100'
-                      }`}
-                    >
-                      {slot}
-                    </button>
-                  ))}
+                        }}
+                        className={`px-2 py-0.5 rounded-md border font-semibold cursor-pointer transition-all ${
+                          timeSlot === slot
+                            ? 'bg-[#14382B] text-white border-[#14382B]'
+                            : 'bg-sand-50 text-slate-700 border-sand-200 hover:bg-sand-100'
+                        }`}
+                      >
+                        {slot}
+                      </button>
+                    ))
+                  ) : (
+                    <span className="text-amber-700 font-semibold text-[10px]">
+                      No open slots remaining for {bookingDate}. Please pick another date.
+                    </span>
+                  )}
                 </div>
                 <p className="text-[10px] text-slate-500 font-medium italic mt-1">
-                  ✏️ Type any custom time manually or tap a quick slot.
+                  ⚡ Showing verified upcoming open slots (no past times, no clash).
                 </p>
               </div>
 
@@ -844,18 +1073,27 @@ export default function RestaurantDetailPage({
                 </div>
               ) : (
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Guest Count</label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={20}
-                    value={guestCount}
-                    onChange={(e) => setGuestCount(parseInt(e.target.value))}
-                    className="w-full p-2.5 rounded-xl border border-sand-200 bg-sand-50 font-semibold text-slate-800"
-                  />
+                  <label className="block font-bold text-slate-700 mb-1">Seating Preference</label>
+                  <div className="w-full p-2 rounded-xl border border-emerald-200 bg-emerald-50 font-black text-forest-900 text-[11px] text-center flex items-center justify-center gap-1">
+                    <span>🪑 {seatingPreference}</span>
+                  </div>
                 </div>
               )}
             </div>
+
+            {mode !== 'canteen_preorder' && (
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Party / Guest Count</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={20}
+                  value={guestCount}
+                  onChange={(e) => setGuestCount(parseInt(e.target.value) || 1)}
+                  className="w-full p-2.5 rounded-xl border border-sand-200 bg-sand-50 font-semibold text-slate-800"
+                />
+              </div>
+            )}
 
             {mode !== 'canteen_preorder' && (
               <div className="pt-1 border-t border-sand-200">

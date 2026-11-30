@@ -41,6 +41,18 @@ const menuItemSchema = new mongoose.Schema(
       half: { type: Number, default: 0 },
       full: { type: Number, default: 0 },
     },
+    // Buffer for EOD Midnight menu price/detail updates
+    pendingPricing: {
+      default: { type: Number },
+      half: { type: Number },
+      full: { type: Number },
+    },
+    pendingName: { type: String },
+    pendingDescription: { type: String },
+    pendingCategory: { type: String },
+    pendingIsVeg: { type: Boolean },
+    pendingChangeEffectiveAt: { type: Date },
+    hasPendingChanges: { type: Boolean, default: false },
     tags: [{ type: String }],
     image: {
       type: String,
@@ -59,3 +71,4 @@ const menuItemSchema = new mongoose.Schema(
 );
 
 export const MenuItem = mongoose.model('MenuItem', menuItemSchema);
+export default MenuItem;

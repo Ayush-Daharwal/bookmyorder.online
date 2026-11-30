@@ -135,11 +135,11 @@ export default function CashfreeCheckoutModal({ isOpen, onClose, foodOrder, book
           {loading ? (
             <span className="flex items-center gap-2">
               <span className="animate-spin rounded-full h-4 w-4 border-2 border-white border-t-transparent" />
-              Verifying Cashfree Session...
+              Verifying Payment...
             </span>
           ) : (
             <>
-              Pay ₹{totalAmount} via Cashfree
+              Pay ₹{totalAmount} (Instant Confirmation)
               <ArrowRight className="w-4 h-4" />
             </>
           )}

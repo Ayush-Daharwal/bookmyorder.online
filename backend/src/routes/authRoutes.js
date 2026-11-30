@@ -2,7 +2,12 @@ import express from 'express';
 import {
   requestOtp,
   verifyOtp,
+  requestEmailLoginOtp,
+  verifyEmailLoginOtp,
   adminLogin,
+  googleLogin,
+  forgotPassword,
+  resetPassword,
   getMe,
   updateProfile,
   requestEmailOtp,
@@ -14,7 +19,12 @@ const router = express.Router();
 
 router.post('/request-otp', requestOtp);
 router.post('/verify-otp', verifyOtp);
+router.post('/request-email-login-otp', requestEmailLoginOtp);
+router.post('/verify-email-login-otp', verifyEmailLoginOtp);
 router.post('/admin-login', adminLogin);
+router.post('/google', googleLogin);
+router.post('/forgot-password', forgotPassword);
+router.post('/reset-password', resetPassword);
 router.get('/me', protect, getMe);
 router.put('/profile', protect, updateProfile);
 router.post('/request-email-otp', protect, requestEmailOtp);

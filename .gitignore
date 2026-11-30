@@ -1,0 +1,10 @@
+# Root gitignore
+.env
+*.env
+env
+.env.*
+backend/testing/
+testing/
+node_modules/
+.DS_Store
+Thumbs.db

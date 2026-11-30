@@ -10,12 +10,69 @@
   }
 }
 
+/* Universal Fix for Native HTML Select & Option across all Browsers & OS Themes (Light & Dark) */
+select {
+  color-scheme: light !important;
+  color: #0f172a !important;
+  background-color: #ffffff !important;
+}
+
+select option,
+select optgroup {
+  color-scheme: light !important;
+  color: #0f172a !important;
+  background-color: #ffffff !important;
+  -webkit-text-fill-color: #0f172a !important;
+}
+
 .gradient-orange-btn {
   background: linear-gradient(135deg, #D84315 0%, #E65100 100%);
 }
 
 .gradient-orange-btn:hover {
   background: linear-gradient(135deg, #BF360C 0%, #D84315 100%);
+}
+
+/* Shushi AI Dynamic Floating & Glow Keyframes */
+@keyframes shushi-float {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+.animate-shushi-float {
+  animation: shushi-float 3.5s ease-in-out infinite;
+}
+
+@keyframes shushi-glow {
+  0%, 100% {
+    opacity: 0.55;
+    transform: scale(0.98);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.04);
+  }
+}
+
+.animate-shushi-glow {
+  animation: shushi-glow 3s ease-in-out infinite;
+}
+
+@keyframes shushi-shimmer {
+  0% {
+    transform: translateX(-150%) skewX(-20deg);
+  }
+  40%, 100% {
+    transform: translateX(250%) skewX(-20deg);
+  }
+}
+
+.animate-shushi-shimmer {
+  animation: shushi-shimmer 4s ease-in-out infinite;
 }
 
 /* Official Print Receipt Styles: Ensures printed bill is a clean paper invoice, NOT a web UI screenshot */

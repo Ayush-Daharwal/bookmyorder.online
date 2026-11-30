@@ -1,6 +1,26 @@
 // Utility to generate direct downloadable PDF Bill Invoice in printed-paper receipt format
 import { calculatePlatformFee } from './feeCalculator';
 
+export const calculateLeavingTime = (timeSlot, durationMinutes = 60) => {
+  if (!timeSlot) return 'N/A';
+  const match = timeSlot.match(/(\d+):(\d+)\s*(AM|PM)?/i);
+  if (!match) return 'N/A';
+  let hours = parseInt(match[1], 10);
+  let mins = parseInt(match[2], 10);
+  const ampm = (match[3] || 'PM').toUpperCase();
+  if (ampm === 'PM' && hours < 12) hours += 12;
+  if (ampm === 'AM' && hours === 12) hours = 0;
+
+  const totalMinutes = hours * 60 + mins + parseInt(durationMinutes || 60, 10);
+  const leavingHour24 = Math.floor(totalMinutes / 60) % 24;
+  const leavingMins = totalMinutes % 60;
+  const leavingPeriod = leavingHour24 >= 12 ? 'PM' : 'AM';
+  const leavingHour12 = leavingHour24 % 12 === 0 ? 12 : leavingHour24 % 12;
+  const formattedMins = leavingMins < 10 ? `0${leavingMins}` : leavingMins;
+  const formattedHours = leavingHour12 < 10 ? `0${leavingHour12}` : leavingHour12;
+  return `${formattedHours}:${formattedMins} ${leavingPeriod}`;
+};
+
 const loadHtml2Pdf = () => {
   return new Promise((resolve, reject) => {
     if (window.html2pdf) {
@@ -66,9 +86,12 @@ export const downloadPdfBill = async ({ booking, order, restaurant, user }) => {
 
   const tableSlotStr = (booking?.mode === 'canteen_preorder' || !booking?.tableNumber || booking?.tableNumber?.toLowerCase().includes('no table'))
     ? 'No table reservation (Counter Pickup)'
-    : `${booking.tableNumber} (Time: ${booking.timeSlot || '07:30 PM'})`;
+    : `${booking.tableNumber}`;
 
-  const durationStr = `${booking?.durationMinutes || 60} Minutes`;
+  const tableArrivalTime = booking?.timeSlot || '07:30 PM';
+  const tableDurationMins = booking?.durationMinutes || 60;
+  const tableLeavingTime = calculateLeavingTime(tableArrivalTime, tableDurationMins);
+  const durationStr = `${tableDurationMins} Minutes`;
 
   const receiptHtml = `
     <div style="border: 2px solid #000000; padding: 20px 24px; background: #ffffff; font-family: Arial, Helvetica, sans-serif; color: #000000; box-sizing: border-box; width: 680px; margin: 0 auto;">
@@ -111,8 +134,9 @@ export const downloadPdfBill = async ({ booking, order, restaurant, user }) => {
               <p style="margin: 3px 0;"><strong>Customer Name:</strong> ${userName}</p>
               <p style="margin: 3px 0;"><strong>Mobile / Email:</strong> +91 ${userPhone} ${userEmail !== 'N/A' ? `(${userEmail})` : ''}</p>
               ${booking && booking.mode !== 'canteen_preorder' && booking.tableNumber && !booking.tableNumber.toLowerCase().includes('no table') && !booking.tableNumber.toLowerCase().includes('counter') ? `
-                <p style="margin: 3px 0;"><strong>Assigned Table & Slot:</strong> ${tableSlotStr}</p>
-                <p style="margin: 3px 0;"><strong>Booking Duration:</strong> ${durationStr}</p>
+                <p style="margin: 3px 0;"><strong>Assigned Table:</strong> ${tableSlotStr}</p>
+                <p style="margin: 3px 0;"><strong>Table Arriving Time:</strong> ${tableArrivalTime}</p>
+                <p style="margin: 3px 0;"><strong>Table Leaving Time:</strong> ${tableLeavingTime} (${durationStr})</p>
               ` : ''}
             </td>
           </tr>

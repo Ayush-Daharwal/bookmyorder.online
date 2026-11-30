@@ -22,3 +22,6 @@ yarn-error.log*
 # OS files
 .DS_Store
 Thumbs.db
+
+# Manual Testing & Zephyr Scale Documentation Folder
+testing/

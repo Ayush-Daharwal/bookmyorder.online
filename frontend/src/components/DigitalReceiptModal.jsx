@@ -57,6 +57,31 @@ export default function DigitalReceiptModal({ isOpen, onClose, booking, order, r
   const userPhone = user?.phone || booking?.userId?.phone || 'N/A';
   const userEmail = user?.email || booking?.userId?.email || 'N/A';
 
+  const tableArrivalTime = booking?.timeSlot || '07:30 PM';
+  const tableDurationMins = booking?.durationMinutes || 60;
+
+  const calculateLeavingTime = (timeSlot, durationMinutes = 60) => {
+    if (!timeSlot) return 'N/A';
+    const match = timeSlot.match(/(\d+):(\d+)\s*(AM|PM)?/i);
+    if (!match) return 'N/A';
+    let hours = parseInt(match[1], 10);
+    let mins = parseInt(match[2], 10);
+    const ampm = (match[3] || 'PM').toUpperCase();
+    if (ampm === 'PM' && hours < 12) hours += 12;
+    if (ampm === 'AM' && hours === 12) hours = 0;
+
+    const totalMinutes = hours * 60 + mins + parseInt(durationMinutes || 60, 10);
+    const leavingHour24 = Math.floor(totalMinutes / 60) % 24;
+    const leavingMins = totalMinutes % 60;
+    const leavingPeriod = leavingHour24 >= 12 ? 'PM' : 'AM';
+    const leavingHour12 = leavingHour24 % 12 === 0 ? 12 : leavingHour24 % 12;
+    const formattedMins = leavingMins < 10 ? `0${leavingMins}` : leavingMins;
+    const formattedHours = leavingHour12 < 10 ? `0${leavingHour12}` : leavingHour12;
+    return `${formattedHours}:${formattedMins} ${leavingPeriod}`;
+  };
+
+  const tableLeavingTime = calculateLeavingTime(tableArrivalTime, tableDurationMins);
+
   return (
     <>
       {/* 1. SCREEN VIEW: Interactive Web Modal UI */}
@@ -136,14 +161,22 @@ export default function DigitalReceiptModal({ isOpen, onClose, booking, order, r
               {booking && booking.mode !== 'canteen_preorder' && booking.tableNumber && !booking.tableNumber.toLowerCase().includes('no table') && !booking.tableNumber.toLowerCase().includes('counter') && (
                 <>
                   <div>
-                    <p className="text-slate-400 font-medium text-[10px] uppercase">Assigned Table & Slot</p>
+                    <p className="text-slate-400 font-medium text-[10px] uppercase">Assigned Table</p>
                     <p className="font-bold text-terracotta-600">
-                      {`${booking.tableNumber} (Time: ${booking.timeSlot || '07:30 PM'})`}
+                      {booking.tableNumber}
                     </p>
                   </div>
                   <div>
+                    <p className="text-slate-400 font-medium text-[10px] uppercase">Table Arriving Time</p>
+                    <p className="font-bold text-forest-800">{tableArrivalTime}</p>
+                  </div>
+                  <div>
+                    <p className="text-slate-400 font-medium text-[10px] uppercase">Table Leaving Time</p>
+                    <p className="font-bold text-rose-600">{tableLeavingTime}</p>
+                  </div>
+                  <div>
                     <p className="text-slate-400 font-medium text-[10px] uppercase">Booking Duration</p>
-                    <p className="font-bold text-slate-800">{booking.durationMinutes || 60} Minutes</p>
+                    <p className="font-bold text-slate-800">{tableDurationMins} Minutes</p>
                   </div>
                 </>
               )}
@@ -295,7 +328,11 @@ export default function DigitalReceiptModal({ isOpen, onClose, booking, order, r
               <p style={{ margin: '1px 0' }}><strong>Customer Name:</strong> {userName}</p>
               <p style={{ margin: '1px 0' }}><strong>Mobile / Email:</strong> +91 {userPhone} {userEmail !== 'N/A' ? `(${userEmail})` : ''}</p>
               {booking && booking.mode !== 'canteen_preorder' && booking.tableNumber && !booking.tableNumber.toLowerCase().includes('no table') && !booking.tableNumber.toLowerCase().includes('counter') && (
-                <p style={{ margin: '1px 0' }}><strong>Assigned Table & Slot:</strong> {booking.tableNumber} (Time: {booking.timeSlot || ''})</p>
+                <>
+                  <p style={{ margin: '1px 0' }}><strong>Assigned Table:</strong> {booking.tableNumber}</p>
+                  <p style={{ margin: '1px 0' }}><strong>Table Arriving Time:</strong> {tableArrivalTime}</p>
+                  <p style={{ margin: '1px 0' }}><strong>Table Leaving Time:</strong> {tableLeavingTime} ({tableDurationMins} Mins)</p>
+                </>
               )}
             </div>
           </div>
@@ -383,7 +420,7 @@ export default function DigitalReceiptModal({ isOpen, onClose, booking, order, r
               <li>1. Computer-generated tax invoice requiring no physical signature.</li>
               <li>2. <strong>NON-REFUNDABLE POLICY:</strong> Payments once completed are strictly non-refundable under any circumstances.</li>
               <li>3. Present this official bill/receipt at counter or table upon arrival.</li>
-              <li>4. Support: <strong>support.bookmyorder.online@gmail.com</strong></li>
+              <li>4. Support: <strong>Priority Bhopal Desk (1800-BMO-BHOPAL)</strong></li>
             </ul>
           </div>
 

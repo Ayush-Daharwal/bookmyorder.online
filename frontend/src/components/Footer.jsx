@@ -1,7 +1,9 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { ShieldCheck, Heart, ArrowUpRight, Mail, Headphones } from 'lucide-react';
+import PolicyModal from './PolicyModal';
 
-export default function Footer({ onOpenAdminLogin, isHomePage = false }) {
+export default function Footer({ onOpenAdminLogin, isHomePage = false, user = null }) {
+  const [policyModal, setPolicyModal] = useState({ isOpen: false, tab: 'terms' });
   return (
     <footer className="bg-forest-900 text-sand-100 pt-16 pb-12 border-t border-forest-800">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -43,7 +45,7 @@ export default function Footer({ onOpenAdminLogin, isHomePage = false }) {
 
           {/* Platform Access / Support */}
           <div>
-            {isHomePage ? (
+            {!user && isHomePage ? (
               <>
                 <h4 className="font-bold text-white mb-4 text-base">Super Admin Portal</h4>
                 <p className="text-xs text-sand-200 mb-4 leading-relaxed">
@@ -60,18 +62,15 @@ export default function Footer({ onOpenAdminLogin, isHomePage = false }) {
             ) : (
               <>
                 <h4 className="font-bold text-white mb-4 text-base flex items-center gap-2">
-                  <Headphones className="w-4 h-4 text-emerald-400" /> Official Support Partner
+                  <Headphones className="w-4 h-4 text-emerald-400" /> Bhopal Operations Desk
                 </h4>
                 <p className="text-xs text-sand-200 mb-3 leading-relaxed">
-                  Have questions regarding table bookings, orders, or restaurant listings in Bhopal? We are here to help.
+                  Have questions regarding table bookings, orders, or restaurant listings in Bhopal? We are here to help 24/7.
                 </p>
-                <a
-                  href="mailto:support.bookmyorder.online@gmail.com"
-                  className="inline-flex items-center gap-2 px-3 py-2.5 rounded-xl bg-forest-800 hover:bg-forest-700 text-emerald-400 font-bold text-xs border border-forest-700 transition-all break-all"
-                >
-                  <Mail className="w-3.5 h-3.5 shrink-0 text-emerald-400" />
-                  <span>support.bookmyorder.online@gmail.com</span>
-                </a>
+                <div className="inline-flex items-center gap-2 px-3 py-2.5 rounded-xl bg-forest-800 text-emerald-400 font-bold text-xs border border-forest-700">
+                  <Headphones className="w-3.5 h-3.5 shrink-0 text-emerald-400" />
+                  <span>Priority Helpdesk: 1800-BMO-BHOPAL</span>
+                </div>
               </>
             )}
           </div>
@@ -83,17 +82,36 @@ export default function Footer({ onOpenAdminLogin, isHomePage = false }) {
             <p>© 2026 bookmyorder.online. All Rights Reserved.</p>
             <span className="hidden sm:inline text-forest-700">|</span>
             <p className="text-sand-300">
-              Support Partner: <a href="mailto:support.bookmyorder.online@gmail.com" className="text-emerald-400 hover:underline font-semibold">support.bookmyorder.online@gmail.com</a>
+              Support: <span className="text-emerald-400 font-semibold">Priority 24/7 Bhopal Desk</span>
             </p>
           </div>
           <div className="flex items-center gap-6">
-            <span>Privacy Policy</span>
-            <span>Terms of Service</span>
-            <span>FSSAI Compliance</span>
+            <button
+              type="button"
+              onClick={() => setPolicyModal({ isOpen: true, tab: 'privacy' })}
+              className="text-sand-200 hover:text-white transition-colors cursor-pointer"
+            >
+              Privacy Policy
+            </button>
+            <button
+              type="button"
+              onClick={() => setPolicyModal({ isOpen: true, tab: 'terms' })}
+              className="text-sand-200 hover:text-white transition-colors cursor-pointer"
+            >
+              Terms of Service
+            </button>
+            <span className="text-sand-300">FSSAI Compliance</span>
           </div>
         </div>
 
       </div>
+
+      {/* In-page Half-Middle Policy Modal */}
+      <PolicyModal
+        isOpen={policyModal.isOpen}
+        initialTab={policyModal.tab}
+        onClose={() => setPolicyModal({ isOpen: false, tab: 'terms' })}
+      />
     </footer>
   );
 }

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ShieldCheck, Lock, Mail, ArrowRight, Eye, EyeOff, KeyRound, CheckCircle2, X, Send } from 'lucide-react';
 import { adminLoginDirectApi, requestAdminPasswordOtpApi, resetAdminPasswordApi } from '../services/api';
+import PolicyModal from '../components/PolicyModal';
 
 export default function AdminLoginPage({ onLoginSuccess }) {
   const [email, setEmail] = useState('');
@@ -8,6 +9,7 @@ export default function AdminLoginPage({ onLoginSuccess }) {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [policyModal, setPolicyModal] = useState({ isOpen: false, tab: 'terms' });
 
   // Forgot Password Modal State
   const [isForgotModalOpen, setIsForgotModalOpen] = useState(false);
@@ -140,7 +142,11 @@ export default function AdminLoginPage({ onLoginSuccess }) {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder=""
-                autoComplete="new-password"
+                autoComplete="current-password"
+                autoCorrect="off"
+                autoCapitalize="off"
+                spellCheck="false"
+                data-lpignore="true"
                 className="w-full pl-9 pr-10 py-3 rounded-xl border border-sand-200 bg-[#FAF8F5] focus:outline-none focus:ring-2 focus:ring-[#14382B] text-slate-800 font-extrabold text-xs"
               />
               <button
@@ -168,11 +174,36 @@ export default function AdminLoginPage({ onLoginSuccess }) {
           </button>
         </form>
 
-        <p className="text-[11px] text-slate-400 text-center mt-6">
-          Strict Super Admin Access Only. Verified via OTP Email Security.
-        </p>
+        {/* Small Legal & Privacy Policy Agreement Text */}
+        <div className="mt-6 pt-4 border-t border-sand-200 text-center">
+          <p className="text-[11px] text-slate-500 leading-relaxed">
+            By logging in, you agree to our{' '}
+            <button
+              type="button"
+              onClick={() => setPolicyModal({ isOpen: true, tab: 'terms' })}
+              className="underline text-forest-900 font-bold hover:text-[#D84315] transition-colors cursor-pointer"
+            >
+              Terms &amp; Conditions
+            </button>
+            {' '}and{' '}
+            <button
+              type="button"
+              onClick={() => setPolicyModal({ isOpen: true, tab: 'privacy' })}
+              className="underline text-forest-900 font-bold hover:text-[#D84315] transition-colors cursor-pointer"
+            >
+              Privacy Policy
+            </button>.
+          </p>
+        </div>
 
       </div>
+
+      {/* In-page Half-Middle Policy Modal */}
+      <PolicyModal
+        isOpen={policyModal.isOpen}
+        initialTab={policyModal.tab}
+        onClose={() => setPolicyModal({ isOpen: false, tab: 'terms' })}
+      />
 
       {/* FORGOT PASSWORD MODAL VIA EMAIL OTP */}
       {isForgotModalOpen && (
@@ -259,6 +290,11 @@ export default function AdminLoginPage({ onLoginSuccess }) {
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
                       placeholder="Minimum 6 characters"
+                      autoComplete="new-password"
+                      autoCorrect="off"
+                      autoCapitalize="off"
+                      spellCheck="false"
+                      data-lpignore="true"
                       className="w-full p-3 rounded-xl border border-sand-300 font-extrabold text-slate-900 text-xs bg-white"
                     />
                     <button

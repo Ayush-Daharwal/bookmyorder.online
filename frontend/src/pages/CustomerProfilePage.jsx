@@ -313,32 +313,32 @@ export default function CustomerProfilePage({ user, onOpenAuth, onLogout, onUser
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+    <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-8 space-y-6 sm:space-y-8">
       
-      {/* Sub-Tab Navigation Bar */}
-      <div className="flex items-center gap-2 border-b border-sand-200 pb-3 font-bold text-xs">
+      {/* Sub-Tab Navigation Bar - App-Style Segmented Control */}
+      <div className="flex items-center gap-2 border-b border-sand-200 pb-3 font-bold text-xs overflow-x-auto no-scrollbar">
         <button
           onClick={() => handleTabClick('profile')}
-          className={`px-5 py-2.5 rounded-full transition-all flex items-center gap-2 cursor-pointer ${
+          className={`flex-1 sm:flex-initial justify-center px-4 sm:px-5 py-2.5 rounded-full transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap ${
             activeTab === 'profile'
               ? 'bg-[#14382B] text-white shadow-md'
               : 'bg-white text-slate-700 hover:bg-sand-100 border border-sand-200'
           }`}
         >
-          <User className="w-4 h-4 text-emerald-400" />
-          Account Profile & Settings
+          <User className="w-4 h-4 text-emerald-400 shrink-0" />
+          <span>Profile & Settings</span>
         </button>
 
         <button
           onClick={() => handleTabClick('bookings')}
-          className={`px-5 py-2.5 rounded-full transition-all flex items-center gap-2 cursor-pointer ${
+          className={`flex-1 sm:flex-initial justify-center px-4 sm:px-5 py-2.5 rounded-full transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap ${
             activeTab === 'bookings'
               ? 'bg-[#14382B] text-white shadow-md'
               : 'bg-white text-slate-700 hover:bg-sand-100 border border-sand-200'
           }`}
         >
-          <Calendar className="w-4 h-4 text-[#FF5722]" />
-          MY Bookings ({history.bookings?.length || 0})
+          <Calendar className="w-4 h-4 text-[#FF5722] shrink-0" />
+          <span>My Bookings ({history.bookings?.length || 0})</span>
         </button>
       </div>
 
@@ -355,10 +355,12 @@ export default function CustomerProfilePage({ user, onOpenAuth, onLogout, onUser
                 title="Click for Profile Picture Options"
                 className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-full overflow-hidden border-4 border-sand-100 shadow-md shrink-0 bg-[#14382B] text-white flex items-center justify-center font-extrabold text-2xl cursor-pointer group hover:opacity-95 transition-opacity"
               >
-                {user.avatar ? (
+                {user.avatar && !user.avatar.includes('photo-1535713875002-d1d0cf377fde') ? (
                   <img src={user.avatar} alt={user.name} className="w-full h-full object-cover" />
                 ) : (
-                  <span>{user.name ? user.name.charAt(0).toUpperCase() : 'U'}</span>
+                  <div className="w-full h-full flex flex-col items-center justify-center bg-sand-100 text-forest-900">
+                    <User className="w-10 h-10 sm:w-12 sm:h-12 text-forest-800" />
+                  </div>
                 )}
               </div>
 
@@ -651,15 +653,15 @@ export default function CustomerProfilePage({ user, onOpenAuth, onLogout, onUser
                         </div>
                       )}
 
-                      <div className="pt-2 border-t border-sand-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <div className="flex flex-wrap items-center gap-2">
+                      <div className="pt-2 border-t border-sand-200 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 text-xs">
+                        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                           {checkCanAddFood(b) ? (
                             <button
                               onClick={() => handleOpenAddFoodModal(b)}
-                              className="bg-[#D84315] hover:bg-[#B71C1C] text-white font-black px-3 py-2 rounded-xl transition-all flex items-center gap-1 shadow-md text-xs cursor-pointer"
+                              className="flex-1 sm:flex-initial bg-[#D84315] hover:bg-[#B71C1C] text-white font-black px-3 py-2 rounded-xl transition-all flex items-center justify-center gap-1 shadow-md text-xs cursor-pointer"
                             >
                               <Plus className="w-3.5 h-3.5 stroke-[3]" />
-                              + Add Food to Table
+                              <span>+ Add Food</span>
                             </button>
                           ) : b.mode !== 'canteen_preorder' ? (
                             <span className="text-[10px] font-bold text-slate-400 bg-sand-100 px-2.5 py-1.5 rounded-lg border border-sand-200" title="Food can only be added up to 2 minutes before reserved table time ends">
@@ -669,24 +671,24 @@ export default function CustomerProfilePage({ user, onOpenAuth, onLogout, onUser
 
                           <button
                             onClick={() => downloadPdfBill({ booking: b, order: foodOrder, restaurant: b.restaurantId, user })}
-                            className="gradient-orange-btn text-white font-extrabold px-3 py-2 rounded-xl transition-all flex items-center gap-1 shadow-sm text-xs cursor-pointer"
+                            className="flex-1 sm:flex-initial gradient-orange-btn text-white font-extrabold px-3 py-2 rounded-xl transition-all flex items-center justify-center gap-1 shadow-sm text-xs cursor-pointer"
                           >
                             <Download className="w-3.5 h-3.5" />
-                            Download Bill
+                            <span>Download Bill</span>
                           </button>
 
                           <button
                             onClick={() => handleOpenReceipt(b, foodOrder)}
-                            className="bg-[#14382B] hover:bg-forest-900 text-white font-bold px-3 py-2 rounded-xl transition-all flex items-center gap-1 text-xs cursor-pointer"
+                            className="flex-1 sm:flex-initial bg-[#14382B] hover:bg-forest-900 text-white font-bold px-3 py-2 rounded-xl transition-all flex items-center justify-center gap-1 text-xs cursor-pointer"
                           >
                             <FileText className="w-3.5 h-3.5 text-amber-400" />
-                            View Receipt
+                            <span>Receipt</span>
                           </button>
                         </div>
 
                         <button
                           onClick={() => handleOpenReview(b.restaurantId?._id)}
-                          className="text-terracotta-600 hover:underline font-bold text-xs ml-auto sm:ml-0"
+                          className="text-terracotta-600 hover:underline font-bold text-xs text-center sm:text-right py-1"
                         >
                           Rate & Review ★
                         </button>
@@ -734,8 +736,8 @@ export default function CustomerProfilePage({ user, onOpenAuth, onLogout, onUser
 
       {/* Review Submission Modal */}
       {reviewModal.isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl relative border border-sand-200">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl relative border border-sand-200 max-h-[90vh] overflow-y-auto">
             <h3 className="text-lg font-bold text-forest-900 mb-4">Rate Your Dining Experience</h3>
             <form onSubmit={handleSubmitReview} className="space-y-4 text-xs">
               <div>

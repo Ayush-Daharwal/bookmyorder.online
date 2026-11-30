@@ -3,53 +3,312 @@ import { MenuItem } from '../models/MenuItem.js';
 import { TableBooking } from '../models/TableBooking.js';
 import { FoodOrder } from '../models/FoodOrder.js';
 import { Review } from '../models/Review.js';
+import cacheService from '../utils/cacheService.js';
+import { calculateHaversineDistanceKm, estimateDriveMinutes, resolveBhopalCoordinates } from '../utils/geoUtils.js';
 
-// Helper to compute available slots for a restaurant on a given date
-const ALL_TIME_SLOTS = [
+// Helper to convert time string e.g. "07:30 PM" to minutes from 00:00
+export function timeSlotToMinutes(slotStr) {
+  if (!slotStr) return 0;
+  const match = slotStr.match(/(\d+):(\d+)\s*(AM|PM)?/i);
+  if (!match) return 0;
+  let hours = parseInt(match[1], 10);
+  const mins = parseInt(match[2], 10);
+  const ampm = match[3] ? match[3].toUpperCase() : 'AM';
+  if (ampm === 'PM' && hours < 12) hours += 12;
+  if (ampm === 'AM' && hours === 12) hours = 0;
+  return hours * 60 + mins;
+}
+
+// Master candidate time slots across the operating day
+export const ALL_TIME_SLOTS = [
+  '11:00 AM', '11:30 AM', '12:00 PM', '12:30 PM',
   '01:00 PM', '01:30 PM', '02:00 PM', '02:30 PM',
-  '07:00 PM', '07:30 PM', '08:00 PM', '08:30 PM', '09:00 PM', '09:30 PM'
+  '03:00 PM', '03:30 PM', '04:00 PM', '04:30 PM',
+  '05:00 PM', '05:30 PM', '06:00 PM', '06:30 PM',
+  '07:00 PM', '07:30 PM', '08:00 PM', '08:30 PM',
+  '09:00 PM', '09:30 PM', '10:00 PM', '10:30 PM'
 ];
 
+// Helper to calculate seating preference availability per slot
+export function calculatePreferenceAvailability(restaurant, bookingsInSlot) {
+  const breakdown = restaurant?.seatingBreakdown || {
+    corner: 3,
+    window: 3,
+    booth: 2,
+    center: 4,
+    terrace: 3,
+  };
+
+  const totalCapacity = (breakdown.corner || 0) +
+    (breakdown.window || 0) +
+    (breakdown.booth || 0) +
+    (breakdown.center || 0) +
+    (breakdown.terrace || 0);
+
+  // Tally bookings by preference in this slot
+  const bookedCounts = {
+    corner: 0,
+    window: 0,
+    booth: 0,
+    center: 0,
+    terrace: 0,
+    any: 0,
+  };
+
+  (bookingsInSlot || []).forEach((b) => {
+    const pref = (b.seatingPreference || '').toLowerCase();
+    if (pref.includes('corner')) {
+      bookedCounts.corner++;
+    } else if (pref.includes('window')) {
+      bookedCounts.window++;
+    } else if (pref.includes('booth') || pref.includes('quiet') || pref.includes('romantic')) {
+      bookedCounts.booth++;
+    } else if (pref.includes('center') || pref.includes('hall')) {
+      bookedCounts.center++;
+    } else if (pref.includes('balcony') || pref.includes('terrace')) {
+      bookedCounts.terrace++;
+    } else {
+      bookedCounts.any++;
+    }
+  });
+
+  const totalBookedInSlot = (bookingsInSlot || []).length;
+  const overallRemaining = Math.max(0, totalCapacity - totalBookedInSlot);
+
+  // Helper to format status text:
+  // "either this table is available or not or number till 3 like only 3 left , only 3 left , only one left or not not available"
+  const getStatus = (remaining, total) => {
+    if (total <= 0 || remaining <= 0) {
+      return { status: 'Not Available', isAvailable: false, badgeClass: 'not_available' };
+    }
+    if (remaining === 1) {
+      return { status: 'Only 1 left', isAvailable: true, badgeClass: 'only_1' };
+    }
+    if (remaining === 2) {
+      return { status: 'Only 2 left', isAvailable: true, badgeClass: 'only_2' };
+    }
+    if (remaining === 3) {
+      return { status: 'Only 3 left', isAvailable: true, badgeClass: 'only_3' };
+    }
+    return { status: 'Available', isAvailable: true, badgeClass: 'available' };
+  };
+
+  const categories = [
+    { id: 'Corner Table', key: 'corner', total: breakdown.corner || 0 },
+    { id: 'Window View', key: 'window', total: breakdown.window || 0 },
+    { id: 'Booth / Quiet Area', key: 'booth', total: breakdown.booth || 0 },
+    { id: 'Center Dining Hall', key: 'center', total: breakdown.center || 0 },
+    { id: 'Balcony / Terrace', key: 'terrace', total: breakdown.terrace || 0 },
+  ];
+
+  const result = {};
+
+  categories.forEach((cat) => {
+    const booked = bookedCounts[cat.key];
+    const rawRemaining = Math.max(0, cat.total - booked);
+    // Cannot exceed overall remaining tables in restaurant
+    const remaining = Math.min(rawRemaining, overallRemaining);
+    const { status, isAvailable, badgeClass } = getStatus(remaining, cat.total);
+
+    result[cat.id] = {
+      total: cat.total,
+      booked,
+      remaining,
+      status,
+      isAvailable,
+      badgeClass,
+    };
+  });
+
+  // "if even a single tablae is empty in restaunats or user dont have any preference they can select best available or bt defualt we will give them best available"
+  const anyStatus = getStatus(overallRemaining, totalCapacity);
+  result['Any Available Table'] = {
+    total: totalCapacity,
+    booked: totalBookedInSlot,
+    remaining: overallRemaining,
+    status: anyStatus.status,
+    isAvailable: overallRemaining > 0,
+    badgeClass: anyStatus.badgeClass,
+  };
+
+  return {
+    preferenceAvailability: result,
+    seatingBreakdown: breakdown,
+    totalCapacity,
+    totalBooked: totalBookedInSlot,
+    overallRemaining,
+    hasAnyTableEmpty: overallRemaining > 0,
+  };
+}
+
 export async function checkSlotAvailability(restaurantId, bookingDate, requestedSlot) {
-  const restaurant = await Restaurant.findById(restaurantId);
+  const restaurant = await Restaurant.findById(restaurantId).lean();
   if (!restaurant) return { isAvailable: false, nearestSlots: ALL_TIME_SLOTS.slice(0, 3) };
 
   const totalTables = restaurant.seatingCapacity?.totalTables || 15;
+  const isLuxury = restaurant.tier === 'premium';
   
   const bookings = await TableBooking.find({
     restaurantId,
     bookingDate,
-    status: { $ne: 'cancelled' }
-  });
+    status: { $nin: ['cancelled', 'completed'] }
+  }).lean();
 
   const slotCounts = {};
+  const bookingsBySlot = {};
   bookings.forEach((b) => {
     slotCounts[b.timeSlot] = (slotCounts[b.timeSlot] || 0) + 1;
+    if (!bookingsBySlot[b.timeSlot]) bookingsBySlot[b.timeSlot] = [];
+    bookingsBySlot[b.timeSlot].push(b);
   });
 
-  const isRequestedAvailable = requestedSlot ? (slotCounts[requestedSlot] || 0) < totalTables : true;
+  const bookedAtRequested = slotCounts[requestedSlot] || 0;
+  const isRequestedAvailable = requestedSlot 
+    ? (isLuxury ? bookedAtRequested === 0 : bookedAtRequested < totalTables)
+    : true;
 
-  const availableSlots = ALL_TIME_SLOTS.filter((slot) => (slotCounts[slot] || 0) < totalTables);
+  const availableSlots = ALL_TIME_SLOTS.filter((slot) => {
+    const count = slotCounts[slot] || 0;
+    return isLuxury ? count === 0 : count < totalTables;
+  });
+
   let nearestSlots = availableSlots.filter((slot) => slot !== requestedSlot).slice(0, 3);
-  
   if (nearestSlots.length === 0) {
     nearestSlots = ALL_TIME_SLOTS.filter((slot) => slot !== requestedSlot).slice(0, 3);
   }
 
+  const requestedBookings = bookingsBySlot[requestedSlot] || [];
+  const prefCalculations = calculatePreferenceAvailability(restaurant, requestedBookings);
+
   return {
     isAvailable: isRequestedAvailable,
-    bookedCount: slotCounts[requestedSlot] || 0,
+    bookedCount: bookedAtRequested,
     totalCapacity: totalTables,
+    isLuxury,
     nearestSlots,
+    ...prefCalculations,
   };
 }
 
-// @desc    Get All Restaurants with Filtering, Search & Location Sorting
+// @desc    Get Upcoming Available Time Slots for a Restaurant & Date
+// @route   GET /api/customer/restaurants/:id/available-slots
+export const getRestaurantAvailableSlots = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { date } = req.query;
+
+    const restaurant = await Restaurant.findById(id).lean();
+    if (!restaurant) {
+      return res.status(404).json({ message: 'Restaurant not found' });
+    }
+
+    const now = new Date();
+    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const selectedDate = date || todayStr;
+    const isToday = (selectedDate === todayStr);
+
+    const currentMinutes = now.getHours() * 60 + now.getMinutes();
+    const minAllowedMinutes = currentMinutes + 15; // 15 mins buffer
+
+    // Step 1: Filter out past times if date is today
+    let upcomingSlots = ALL_TIME_SLOTS;
+    if (isToday) {
+      upcomingSlots = ALL_TIME_SLOTS.filter((slot) => timeSlotToMinutes(slot) >= minAllowedMinutes);
+    }
+
+    // Step 2: Query active bookings for this restaurant on this date
+    const bookings = await TableBooking.find({
+      restaurantId: id,
+      bookingDate: selectedDate,
+      status: { $nin: ['cancelled', 'completed'] },
+    }).lean();
+
+    const slotCounts = {};
+    const bookedTablesBySlot = {};
+    bookings.forEach((b) => {
+      slotCounts[b.timeSlot] = (slotCounts[b.timeSlot] || 0) + 1;
+      if (b.tableNumber && !b.tableNumber.toLowerCase().includes('no table')) {
+        if (!bookedTablesBySlot[b.timeSlot]) bookedTablesBySlot[b.timeSlot] = [];
+        bookedTablesBySlot[b.timeSlot].push(b.tableNumber);
+      }
+    });
+
+    const totalTables = restaurant.seatingCapacity?.totalTables || 15;
+    const isLuxury = restaurant.tier === 'premium';
+
+    // Step 3: Available slots algorithm
+    // For luxury restaurants: only show slots where restaurant has NO table booking at that time
+    // For regular restaurants: only show slots where booked tables < totalTables
+    const availableSlots = upcomingSlots.filter((slot) => {
+      const booked = slotCounts[slot] || 0;
+      if (isLuxury) {
+        return booked === 0;
+      }
+      return booked < totalTables;
+    });
+
+    // Step 4: Calculate seating preference availability breakdown for each upcoming slot
+    const preferenceAvailabilityBySlot = {};
+    for (const slot of upcomingSlots) {
+      const slotBookings = bookings.filter((b) => b.timeSlot === slot);
+      preferenceAvailabilityBySlot[slot] = calculatePreferenceAvailability(restaurant, slotBookings);
+    }
+
+    res.json({
+      success: true,
+      selectedDate,
+      isToday,
+      isLuxury,
+      totalCapacity: totalTables,
+      seatingBreakdown: restaurant.seatingBreakdown || {
+        corner: 3,
+        window: 3,
+        booth: 2,
+        center: 4,
+        terrace: 3,
+      },
+      availableSlots,
+      allUpcomingCount: upcomingSlots.length,
+      bookedCounts: slotCounts,
+      bookedTablesBySlot,
+      preferenceAvailabilityBySlot,
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// @desc    Get All Restaurants with Filtering, Search & Location Sorting (Cached & Fast)
 // @route   GET /api/customer/restaurants
 export const getRestaurants = async (req, res) => {
   try {
-    const { city, tier, cuisine, search, sortBy, hasTableBooking, searchMode, bookingDate, timeSlot } = req.query;
-    let query = { isActive: true };
+    const cacheKey = `restaurants:${JSON.stringify(req.query)}`;
+    const cachedData = cacheService.get(cacheKey);
+    if (cachedData) {
+      return res.json(cachedData);
+    }
+
+    const {
+      city,
+      tier,
+      cuisine,
+      search,
+      sortBy,
+      hasTableBooking,
+      searchMode,
+      bookingDate,
+      timeSlot,
+      lat,
+      lng,
+      userLat,
+      userLng,
+      locationText,
+      maxDistance,
+    } = req.query;
+    let query = { 
+      isActive: true,
+      'deOnboarding.isScheduled': { $ne: true }
+    };
 
     if (city && city.toLowerCase() !== 'all') {
       query.city = { $regex: city, $options: 'i' };
@@ -57,10 +316,8 @@ export const getRestaurants = async (req, res) => {
     if (tier && ['premium', 'mid', 'canteen'].includes(tier)) {
       query.tier = tier;
     } else if (hasTableBooking === 'true' || searchMode === 'table') {
-      // Exclude canteens when user specifically searches for table booking
       query.tier = { $ne: 'canteen' };
     } else if (searchMode === 'preorder' || req.query.preorderOnly === 'true') {
-      // Exclude premium fine-dining restaurants where table booking is compulsory
       query.tier = { $in: ['mid', 'canteen'] };
     }
 
@@ -83,7 +340,7 @@ export const getRestaurants = async (req, res) => {
         bookingDate,
         timeSlot,
         status: { $ne: 'cancelled' }
-      });
+      }).lean();
 
       const restaurantBookingCount = {};
       bookings.forEach((b) => {
@@ -93,9 +350,15 @@ export const getRestaurants = async (req, res) => {
 
       const fullyBookedIds = [];
       for (const [rId, count] of Object.entries(restaurantBookingCount)) {
-        const rest = await Restaurant.findById(rId);
-        if (rest && count >= (rest.seatingCapacity?.totalTables || 15)) {
-          fullyBookedIds.push(rId);
+        const rest = await Restaurant.findById(rId).lean();
+        if (rest) {
+          const cap = rest.seatingCapacity?.totalTables || 15;
+          const isLux = rest.tier === 'premium';
+          if (isLux && count > 0) {
+            fullyBookedIds.push(rId);
+          } else if (count >= cap) {
+            fullyBookedIds.push(rId);
+          }
         }
       }
 
@@ -104,21 +367,106 @@ export const getRestaurants = async (req, res) => {
       }
     }
 
-    let sortOptions = { rating: -1, ratingCount: -1 };
-    if (sortBy === 'rating') {
-      sortOptions = { rating: -1, ratingCount: -1 };
-    } else if (sortBy === 'cost_low') {
-      sortOptions = { avgCostForTwo: 1, rating: -1 };
-    } else if (sortBy === 'cost_high') {
-      sortOptions = { avgCostForTwo: -1, rating: -1 };
-    } else if (sortBy === 'discount') {
-      sortOptions = { discountPercent: -1, rating: -1 };
-    } else if (sortBy === 'recommended' || sortBy === 'nearest_rating') {
-      sortOptions = { rating: -1, discountPercent: -1 };
+    // Resolve user's GPS coordinates (Browser GPS coords or resolved locality e.g. Nehru Nagar)
+    let activeUserLat = parseFloat(lat || userLat);
+    let activeUserLng = parseFloat(lng || userLng);
+    let userLocationName = '';
+
+    if (isNaN(activeUserLat) || isNaN(activeUserLng)) {
+      const resolved = resolveBhopalCoordinates(locationText || search || '');
+      if (resolved && (locationText || search)) {
+        activeUserLat = resolved.lat;
+        activeUserLng = resolved.lng;
+        userLocationName = resolved.name;
+      }
     }
 
-    const restaurants = await Restaurant.find(query).sort(sortOptions);
-    res.json({ success: true, count: restaurants.length, restaurants });
+    let sortOptions = { isPromoted: -1, rating: -1, ratingCount: -1 };
+    if (sortBy === 'rating') {
+      sortOptions = { isPromoted: -1, rating: -1, ratingCount: -1 };
+    } else if (sortBy === 'cost_low') {
+      sortOptions = { isPromoted: -1, avgCostForTwo: 1, rating: -1 };
+    } else if (sortBy === 'cost_high') {
+      sortOptions = { isPromoted: -1, avgCostForTwo: -1, rating: -1 };
+    } else if (sortBy === 'discount') {
+      sortOptions = { isPromoted: -1, discountPercent: -1, rating: -1 };
+    } else if (sortBy === 'recommended') {
+      sortOptions = { isPromoted: -1, rating: -1, discountPercent: -1 };
+    }
+
+    // High performance projection & 2-photo slice drops MBs of base64 transfer down to lightweight JSON
+    const restaurants = await Restaurant.find(query)
+      .select('name tagline description tier city address location cuisine photos logo seatingCapacity avgCostForTwo rating ratingCount discountPercent isPromoted isPureVeg modesSupported tablePricing isOnboarded')
+      .slice('photos', 2)
+      .sort(sortOptions)
+      .lean();
+
+    // Approach B: Mathematical Haversine Distance Calculation (Ultra-fast In-Memory Computation)
+    let processedRestaurants = restaurants.map((r) => {
+      let rLat = r.location?.lat;
+      let rLng = r.location?.lng;
+
+      // If restaurant doesn't have exact coordinates in DB, resolve from its address/area in Bhopal
+      if (!rLat || !rLng || (rLat === 23.2599 && rLng === 77.4126 && r.address)) {
+        const resolved = resolveBhopalCoordinates(r.address);
+        rLat = resolved.lat;
+        rLng = resolved.lng;
+      }
+
+      let distance = null;
+      let driveMinutes = null;
+      if (!isNaN(activeUserLat) && !isNaN(activeUserLng)) {
+        distance = calculateHaversineDistanceKm(activeUserLat, activeUserLng, rLat, rLng);
+        driveMinutes = estimateDriveMinutes(distance);
+      }
+
+      return {
+        ...r,
+        location: {
+          lat: rLat,
+          lng: rLng,
+          area: r.location?.area || r.address || 'Bhopal',
+        },
+        distance,
+        distanceText: distance !== null ? `${distance} km away` : null,
+        driveMinutes,
+        driveTimeText: driveMinutes !== null ? `${driveMinutes} mins drive` : null,
+      };
+    });
+
+    // Distance filtering if requested (e.g. maxDistance = 5 or 10 km)
+    if (maxDistance && !isNaN(parseFloat(maxDistance))) {
+      const maxKm = parseFloat(maxDistance);
+      processedRestaurants = processedRestaurants.filter(
+        (r) => r.distance === null || r.distance <= maxKm
+      );
+    }
+
+    // Sort by distance if nearest or nearest_rating requested
+    if (sortBy === 'distance' || sortBy === 'nearest' || sortBy === 'nearest_rating') {
+      processedRestaurants.sort((a, b) => {
+        if (a.isPromoted && !b.isPromoted) return -1;
+        if (!a.isPromoted && b.isPromoted) return 1;
+        if (a.distance !== null && b.distance !== null) {
+          return a.distance - b.distance;
+        }
+        return (b.rating || 0) - (a.rating || 0);
+      });
+    }
+
+    const responsePayload = {
+      success: true,
+      count: processedRestaurants.length,
+      userLocation: {
+        lat: !isNaN(activeUserLat) ? activeUserLat : null,
+        lng: !isNaN(activeUserLng) ? activeUserLng : null,
+        name: userLocationName,
+      },
+      restaurants: processedRestaurants,
+    };
+    cacheService.set(cacheKey, responsePayload, 120);
+
+    res.json(responsePayload);
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -140,24 +488,57 @@ export const checkRestaurantAvailability = async (req, res) => {
   }
 };
 
-// @desc    Get Single Restaurant Details + Menu + Reviews
+// @desc    Get Single Restaurant Details + Menu + Reviews (Cached & Fast)
 // @route   GET /api/customer/restaurants/:id
 export const getRestaurantById = async (req, res) => {
   try {
-    const restaurant = await Restaurant.findById(req.params.id);
+    const cacheKey = `restaurant:${req.params.id}`;
+    const cached = cacheService.get(cacheKey);
+    if (cached) {
+      return res.json(cached);
+    }
+
+    const restaurant = await Restaurant.findById(req.params.id).lean();
     if (!restaurant) {
       return res.status(404).json({ message: 'Restaurant not found' });
     }
 
-    const menuItems = await MenuItem.find({ restaurantId: restaurant._id, isAvailable: true });
-    const reviews = await Review.find({ restaurantId: restaurant._id }).populate('userId', 'name avatar').sort({ createdAt: -1 });
+    const [rawMenuItems, reviews] = await Promise.all([
+      MenuItem.find({ restaurantId: restaurant._id }),
+      Review.find({ restaurantId: restaurant._id }).populate('userId', 'name avatar').sort({ createdAt: -1 }).lean()
+    ]);
 
-    res.json({
+    // Auto-promote any pending midnight price/detail changes
+    const now = new Date();
+    const menuItems = [];
+    for (let item of rawMenuItems) {
+      if (item.hasPendingChanges && item.pendingChangeEffectiveAt && now >= new Date(item.pendingChangeEffectiveAt)) {
+        if (item.pendingPricing) item.pricing = item.pendingPricing;
+        if (item.pendingName) item.name = item.pendingName;
+        if (item.pendingDescription) item.description = item.pendingDescription;
+        if (item.pendingCategory) item.category = item.pendingCategory;
+        if (item.pendingIsVeg !== undefined) item.isVeg = item.pendingIsVeg;
+        item.hasPendingChanges = false;
+        item.pendingPricing = undefined;
+        item.pendingName = undefined;
+        item.pendingDescription = undefined;
+        item.pendingCategory = undefined;
+        item.pendingIsVeg = undefined;
+        item.pendingChangeEffectiveAt = undefined;
+        await item.save();
+      }
+      menuItems.push(item.toObject ? item.toObject() : item);
+    }
+
+    const payload = {
       success: true,
       restaurant,
       menuItems,
       reviews,
-    });
+    };
+    cacheService.set(cacheKey, payload, 120);
+
+    res.json(payload);
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -217,6 +598,16 @@ export const createBooking = async (req, res) => {
     const computedTablePrice = (mode === 'table_only' || mode === 'table_and_food') ? (tablePrice !== undefined ? tablePrice : 100) : 0;
 
     if (items && items.length > 0) {
+      // Validate that all ordered items are currently in stock
+      for (const item of items) {
+        const dbItem = await MenuItem.findById(item._id || item.menuItemId);
+        if (dbItem && dbItem.isAvailable === false) {
+          return res.status(400).json({
+            message: `Dish "${dbItem.name}" is currently OUT OF STOCK. Please remove it from your selection to proceed.`,
+          });
+        }
+      }
+
       const orderId = 'BMO-O-' + Math.floor(100000 + Math.random() * 900000);
       const subtotal = items.reduce((sum, item) => {
         const itemPrice = item.portion === 'half' ? item.pricing.half : item.portion === 'full' ? item.pricing.full : item.pricing.default;
@@ -252,12 +643,79 @@ export const createBooking = async (req, res) => {
       });
     }
 
-    // Auto-assign table number or No table reservation for canteens
-    const tableNumber = mode === 'canteen_preorder' ? 'No table reservation' : 'Table T-' + (Math.floor(Math.random() * 12) + 1);
+    // Automatic Table Allocation Algorithm based on diner's seating preference
+    let assignedTableNumber = 'No table reservation';
+    const seatingPreference = req.body.seatingPreference || 'Any Available Table';
+
+    if (mode !== 'canteen_preorder') {
+      const seatingPref = seatingPreference.toLowerCase();
+      const breakdown = restaurant.seatingBreakdown || {
+        corner: 3,
+        window: 3,
+        booth: 2,
+        center: 4,
+        terrace: 3,
+      };
+
+      // Generate actual candidate tables based on restaurant's seatingBreakdown
+      let candidateTables = [];
+      if (seatingPref.includes('corner')) {
+        for (let i = 1; i <= (breakdown.corner || 3); i++) {
+          candidateTables.push(`Table T-C${String(i).padStart(2, '0')} (Corner)`);
+        }
+      } else if (seatingPref.includes('window')) {
+        for (let i = 1; i <= (breakdown.window || 3); i++) {
+          candidateTables.push(`Table T-W${String(i).padStart(2, '0')} (Window)`);
+        }
+      } else if (seatingPref.includes('booth') || seatingPref.includes('quiet') || seatingPref.includes('romantic')) {
+        for (let i = 1; i <= (breakdown.booth || 2); i++) {
+          candidateTables.push(`Table T-B${String(i).padStart(2, '0')} (Booth)`);
+        }
+      } else if (seatingPref.includes('balcony') || seatingPref.includes('terrace')) {
+        for (let i = 1; i <= (breakdown.terrace || 3); i++) {
+          candidateTables.push(`Table T-T${String(i).padStart(2, '0')} (Terrace)`);
+        }
+      } else {
+        // Center Dining Hall / Any Available Table
+        for (let i = 1; i <= (breakdown.center || 4); i++) {
+          candidateTables.push(`Table T-M${String(i).padStart(2, '0')} (Center Hall)`);
+        }
+      }
+
+      // Query already booked tables for this restaurant on this date and time slot
+      const existingBookings = await TableBooking.find({
+        restaurantId,
+        bookingDate,
+        timeSlot,
+        status: { $nin: ['cancelled', 'completed'] },
+      }).select('tableNumber');
+
+      const bookedSet = new Set(existingBookings.map((b) => (b.tableNumber || '').toLowerCase()));
+
+      // Find first available candidate table
+      let chosenTable = candidateTables.find((t) => !bookedSet.has(t.toLowerCase()));
+
+      // Fallback: iterate through all categories if preferred ones are all occupied
+      if (!chosenTable) {
+        const allCandidates = [];
+        for (let i = 1; i <= (breakdown.corner || 3); i++) allCandidates.push(`Table T-C${String(i).padStart(2, '0')} (Corner)`);
+        for (let i = 1; i <= (breakdown.window || 3); i++) allCandidates.push(`Table T-W${String(i).padStart(2, '0')} (Window)`);
+        for (let i = 1; i <= (breakdown.booth || 2); i++) allCandidates.push(`Table T-B${String(i).padStart(2, '0')} (Booth)`);
+        for (let i = 1; i <= (breakdown.center || 4); i++) allCandidates.push(`Table T-M${String(i).padStart(2, '0')} (Center Hall)`);
+        for (let i = 1; i <= (breakdown.terrace || 3); i++) allCandidates.push(`Table T-T${String(i).padStart(2, '0')} (Terrace)`);
+
+        chosenTable = allCandidates.find((t) => !bookedSet.has(t.toLowerCase()));
+      }
+
+      assignedTableNumber = chosenTable || `Table T-${Math.floor(Math.random() * (restaurant.seatingCapacity?.totalTables || 15)) + 1}`;
+    }
 
     const booking = await TableBooking.create({
       bookingId,
       userId: req.user._id,
+      customerPhone: req.user.phone || '',
+      customerName: req.user.name || 'Valued Guest',
+      seatingPreference,
       restaurantId,
       mode,
       bookingDate,
@@ -265,7 +723,7 @@ export const createBooking = async (req, res) => {
       guestCount: guestCount || 2,
       durationMinutes: durationMinutes || 60,
       tablePrice: tablePrice !== undefined ? tablePrice : 100,
-      tableNumber,
+      tableNumber: assignedTableNumber,
       specialRequests: specialRequests || '',
       foodOrderId: foodOrder ? foodOrder._id : null,
       status: 'confirmed',
@@ -276,6 +734,8 @@ export const createBooking = async (req, res) => {
     if (foodOrder) {
       populatedFoodOrder = await FoodOrder.findById(foodOrder._id).populate('restaurantId', 'name tier address photos city tagline licenses fssaiLicenseNumber gstin');
     }
+
+    cacheService.invalidateRestaurantCache();
 
     res.json({
       success: true,
@@ -331,6 +791,16 @@ export const addFoodToBooking = async (req, res) => {
         message: 'Food order window closed! You can only add food items until 2 minutes before your reserved table time ends.',
         isClosed: true
       });
+    }
+
+    // Validate stock availability for add-on food items
+    for (const item of items) {
+      const dbItem = await MenuItem.findById(item._id || item.menuItemId);
+      if (dbItem && dbItem.isAvailable === false) {
+        return res.status(400).json({
+          message: `Dish "${dbItem.name}" is currently OUT OF STOCK. Please remove it from your selection to proceed.`,
+        });
+      }
     }
 
     const orderId = 'BMO-ADD-' + Math.floor(100000 + Math.random() * 900000);
@@ -432,6 +902,8 @@ export const addReview = async (req, res) => {
       rating: parseFloat(avgRating),
       ratingCount: reviews.length,
     });
+
+    cacheService.invalidateRestaurantCache();
 
     res.json({ success: true, review });
   } catch (error) {

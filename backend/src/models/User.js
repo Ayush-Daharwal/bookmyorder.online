@@ -10,7 +10,7 @@ const userSchema = new mongoose.Schema(
     },
     name: {
       type: String,
-      default: 'Guest Diner',
+      default: 'Diner',
     },
     email: {
       type: String,
@@ -21,6 +21,11 @@ const userSchema = new mongoose.Schema(
       type: String,
       default: 'Bhopal',
     },
+    age: {
+      type: Number,
+      min: 10,
+      max: 120,
+    },
     role: {
       type: String,
       enum: ['customer', 'provider', 'admin'],
@@ -28,7 +33,7 @@ const userSchema = new mongoose.Schema(
     },
     avatar: {
       type: String,
-      default: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=200',
+      default: '',
     },
     isVerified: {
       type: Boolean,
@@ -50,6 +55,10 @@ const userSchema = new mongoose.Schema(
       expiresAt: Date,
     },
     adminResetOtp: {
+      code: String,
+      expiresAt: Date,
+    },
+    passwordResetOtp: {
       code: String,
       expiresAt: Date,
     },

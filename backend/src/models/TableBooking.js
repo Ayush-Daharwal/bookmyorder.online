@@ -38,6 +38,26 @@ const tableBookingSchema = new mongoose.Schema(
       type: String,
       default: 'T-04',
     },
+    customerPhone: {
+      type: String,
+      trim: true,
+    },
+    customerName: {
+      type: String,
+      trim: true,
+    },
+    seatingPreference: {
+      type: String,
+      default: 'Any Table',
+    },
+    initialTime: {
+      type: String,
+      default: '',
+    },
+    lastTime: {
+      type: String,
+      default: '',
+    },
     durationMinutes: {
       type: Number,
       default: 60, // 15, 30, 45, 60, or custom minutes

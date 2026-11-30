@@ -47,6 +47,14 @@ export default function RestaurantRegistrationModal({ isOpen, onClose, onSuccess
     address: '',
     foodType: 'Veg & Non-Veg', // 'Pure Veg', 'Pure Non-Veg', 'Veg & Non-Veg'
     category: 'casual_premium', // 'luxury', 'casual_premium', 'canteen'
+    seatingBreakdown: {
+      corner: 3,
+      window: 3,
+      booth: 2,
+      center: 4,
+      terrace: 3,
+    },
+    totalTables: 15,
     gstin: '',
     fssaiNumber: '',
     fssaiImage: '',
@@ -291,6 +299,13 @@ export default function RestaurantRegistrationModal({ isOpen, onClose, onSuccess
       if (formData.city.trim().toLowerCase() !== 'bhopal') {
         return setErrorMessage('Registration outside Bhopal is currently disabled as platform services are active only in Bhopal.');
       }
+      if (formData.category !== 'canteen') {
+        const bd = formData.seatingBreakdown || {};
+        const sum = (parseInt(bd.corner, 10) || 0) + (parseInt(bd.window, 10) || 0) + (parseInt(bd.booth, 10) || 0) + (parseInt(bd.center, 10) || 0) + (parseInt(bd.terrace, 10) || 0);
+        if (sum <= 0) {
+          return setErrorMessage('Compulsory for table booking services: Please allocate at least 1 table across the 5 seating sections.');
+        }
+      }
     } else if (step === 3) {
       if (!formData.ownerAadhaar) {
         return setErrorMessage("Owner's Aadhaar Number is required for verification.");
@@ -366,6 +381,12 @@ export default function RestaurantRegistrationModal({ isOpen, onClose, onSuccess
         exactLocation: { address: formData.address, lat: 23.2599, lng: 77.4126 },
         foodType: formData.foodType,
         category: formData.category,
+        seatingBreakdown: formData.seatingBreakdown,
+        totalTables: (parseInt(formData.seatingBreakdown?.corner, 10) || 0) +
+                     (parseInt(formData.seatingBreakdown?.window, 10) || 0) +
+                     (parseInt(formData.seatingBreakdown?.booth, 10) || 0) +
+                     (parseInt(formData.seatingBreakdown?.center, 10) || 0) +
+                     (parseInt(formData.seatingBreakdown?.terrace, 10) || 0),
         gstin: formData.gstin,
         fssaiNumber: formData.fssaiNumber,
         fssaiImage: formData.fssaiImage,
@@ -428,7 +449,7 @@ export default function RestaurantRegistrationModal({ isOpen, onClose, onSuccess
               <p>📩 Notification Email: <strong className="text-slate-900">{formData.email}</strong></p>
               <p>📱 Notification SMS: <strong className="text-slate-900">{formData.managerPhone}</strong></p>
               <p className="pt-1 text-[11px] text-emerald-800">
-                💬 Need help? Contact official partner support: <a href="mailto:support.bookmyorder.online@gmail.com" className="font-bold underline text-emerald-950">support.bookmyorder.online@gmail.com</a>
+                💬 Need help? Contact Bhopal Partner Desk: <strong className="font-bold text-emerald-950">1800-BMO-BHOPAL (Priority 24/7)</strong>
               </p>
             </div>
           </div>
@@ -663,6 +684,11 @@ export default function RestaurantRegistrationModal({ isOpen, onClose, onSuccess
                         value={formData.password}
                         onChange={(e) => handleInputChange('password', e.target.value)}
                         placeholder="Create password (minimum 8 characters)"
+                        autoComplete="new-password"
+                        autoCorrect="off"
+                        autoCapitalize="off"
+                        spellCheck="false"
+                        data-lpignore="true"
                         className="w-full pl-4 pr-11 py-3 rounded-xl border border-sand-300 focus:outline-none focus:ring-2 focus:ring-forest-800 text-sm font-medium"
                       />
                       <button
@@ -704,6 +730,11 @@ export default function RestaurantRegistrationModal({ isOpen, onClose, onSuccess
                         value={confirmPassword}
                         onChange={(e) => setConfirmPassword(e.target.value)}
                         placeholder="Re-enter password to confirm"
+                        autoComplete="new-password"
+                        autoCorrect="off"
+                        autoCapitalize="off"
+                        spellCheck="false"
+                        data-lpignore="true"
                         className={`w-full pl-4 pr-11 py-3 rounded-xl border ${
                           confirmPassword && formData.password !== confirmPassword
                             ? 'border-red-300 focus:ring-red-500'
@@ -817,6 +848,70 @@ export default function RestaurantRegistrationModal({ isOpen, onClose, onSuccess
 
                   </div>
                 </div>
+
+                {/* Table Seating Breakdown (Compulsory for Table Booking Services) */}
+                {formData.category !== 'canteen' && (
+                  <div className="bg-sand-50 p-4 rounded-2xl border border-sand-200 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-sand-200 pb-2">
+                      <div>
+                        <h4 className="font-extrabold text-forest-900 text-xs flex items-center gap-1.5">
+                          🪑 Table Seating Allocation Breakdown (Compulsory)
+                        </h4>
+                        <p className="text-[10px] text-slate-500">
+                          Specify table distribution across the 5 seating zones to enable live availability indicators for diners.
+                        </p>
+                      </div>
+                      <span className="text-[11px] font-black text-emerald-800 bg-emerald-100 px-3 py-1 rounded-full border border-emerald-200 shrink-0">
+                        Total Tables: {(parseInt(formData.seatingBreakdown?.corner, 10) || 0) +
+                          (parseInt(formData.seatingBreakdown?.window, 10) || 0) +
+                          (parseInt(formData.seatingBreakdown?.booth, 10) || 0) +
+                          (parseInt(formData.seatingBreakdown?.center, 10) || 0) +
+                          (parseInt(formData.seatingBreakdown?.terrace, 10) || 0)} Tables
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
+                      {[
+                        { key: 'corner', label: '🛋️ Corner Table', desc: 'Cozy & private' },
+                        { key: 'window', label: '🪟 Window View', desc: 'Ambient view' },
+                        { key: 'booth', label: '👑 Luxury Booth', desc: 'Cushioned sofas' },
+                        { key: 'center', label: '🍽️ Center Hall', desc: 'Family dining' },
+                        { key: 'terrace', label: '🌿 Balcony/Terrace', desc: 'Open-air breeze' },
+                      ].map((sec) => (
+                        <div key={sec.key} className="bg-white p-2.5 rounded-xl border border-sand-200 flex flex-col justify-between">
+                          <div>
+                            <span className="font-extrabold text-[11px] text-slate-900 block">{sec.label}</span>
+                            <span className="text-[9px] text-slate-400 block">{sec.desc}</span>
+                          </div>
+                          <div className="mt-2 flex items-center gap-1.5">
+                            <input
+                              type="number"
+                              min={0}
+                              max={100}
+                              value={formData.seatingBreakdown?.[sec.key] ?? 0}
+                              onChange={(e) => {
+                                const val = Math.max(0, parseInt(e.target.value, 10) || 0);
+                                const updated = { ...(formData.seatingBreakdown || {}), [sec.key]: val };
+                                const newSum = (updated.corner || 0) + (updated.window || 0) + (updated.booth || 0) + (updated.center || 0) + (updated.terrace || 0);
+                                setFormData((prev) => ({
+                                  ...prev,
+                                  seatingBreakdown: updated,
+                                  totalTables: newSum,
+                                }));
+                              }}
+                              className="w-full px-2 py-1.5 rounded-lg border border-sand-300 font-extrabold text-xs text-center focus:ring-1 focus:ring-forest-800"
+                            />
+                            <span className="text-[10px] text-slate-500 font-bold">qty</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <p className="text-[10px] text-slate-500 italic">
+                      💡 Diners see live status pills (&ldquo;Only 3 left&rdquo;, &ldquo;Only 2 left&rdquo;, &ldquo;Only 1 left&rdquo;, &ldquo;Not Available&rdquo;, or &ldquo;Best Available&rdquo;) based on these counts. You can update this breakdown anytime from your Provider Portal.
+                    </p>
+                  </div>
+                )}
 
                 {/* Exact Location */}
                 <div>

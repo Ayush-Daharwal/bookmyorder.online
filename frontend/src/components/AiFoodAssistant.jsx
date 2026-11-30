@@ -7,7 +7,7 @@ const TWENTY_FOUR_HOURS = 24 * 60 * 60 * 1000;
 
 const initialGreeting = {
   sender: 'ai',
-  text: 'Namaste! I am Shushi AI 🤖, your personal culinary concierge. Ask me for smart dish recommendations, high-protein meals, chef specials, or budget pairings!',
+  text: 'Namaste! I am Shushi AI 🤖, your personal dining assistant. Ask me for smart dish recommendations, high-protein meals, chef specials, or budget pairings!',
 };
 
 export default function AiFoodAssistant({ restaurantId, onOpenDetail, hide }) {
@@ -68,10 +68,10 @@ export default function AiFoodAssistant({ restaurantId, onOpenDetail, hide }) {
   };
 
   const presetChips = [
-    'Price of paneer roll half in manit canteen',
-    'Suggest 4 star+ restaurants near me',
-    'Best spicy paneer starters under ₹500',
-    'Top rooftop cafes & bistros',
+    '🌯 Price of paneer roll half in manit canteen',
+    '⭐ Suggest 4 star+ restaurants near me',
+    '🌶️ Best spicy paneer starters under ₹500',
+    '☕ Top rooftop cafes & bistros',
   ];
 
   const handleSend = async (customPrompt) => {
@@ -119,42 +119,76 @@ export default function AiFoodAssistant({ restaurantId, onOpenDetail, hide }) {
   };
 
   return (
-    <div className="fixed bottom-20 right-6 z-50">
+    <div id="shushi-ai-widget" className="fixed bottom-4 sm:bottom-6 right-4 sm:right-6 z-50">
       
-      {/* Floating Launcher Button positioned 80px above bottom */}
+      {/* Dynamic Floating Launcher Button */}
       {!isOpen && (
-        <button
-          onClick={() => setIsOpen(true)}
-          className="bg-gradient-to-r from-[#14382B] via-[#1B4D36] to-[#0D261C] hover:from-[#1B4D36] hover:to-[#14382B] text-white px-5 py-3.5 rounded-full shadow-2xl border-2 border-amber-400/80 flex items-center gap-2.5 transition-all duration-300 transform hover:scale-105 group backdrop-blur-md cursor-pointer"
-        >
-          <div className="w-7 h-7 rounded-full bg-amber-400/20 flex items-center justify-center text-amber-400 group-hover:rotate-12 transition-transform">
-            <Sparkles className="w-4 h-4 text-amber-400 animate-pulse" />
-          </div>
-          <span className="font-extrabold text-xs tracking-wider text-sand-100 hidden sm:inline">Shushi AI</span>
-        </button>
+        <div className="relative group">
+          {/* Dynamic Ambient Pulsing Aura */}
+          <div className="absolute -inset-1 rounded-full bg-gradient-to-r from-amber-400 via-emerald-400 to-terracotta-500 opacity-60 blur-md group-hover:opacity-100 group-hover:blur-lg animate-shushi-glow transition duration-500 pointer-events-none" />
+
+          <button
+            onClick={() => setIsOpen(true)}
+            className="relative overflow-hidden bg-gradient-to-r from-[#0C241B] via-[#14382B] to-[#1B4D36] text-white pl-3.5 pr-5 py-2.5 rounded-full shadow-[0_10px_28px_rgba(12,36,27,0.45)] border border-amber-400/80 flex items-center gap-2.5 transition-all duration-300 transform group-hover:scale-105 group-hover:-translate-y-0.5 cursor-pointer backdrop-blur-md"
+          >
+            {/* Shimmer sweep light effect */}
+            <div className="absolute inset-0 w-1/2 h-full bg-gradient-to-r from-transparent via-white/20 to-transparent pointer-events-none animate-shushi-shimmer" />
+
+            {/* Glowing Avatar Orb with Beacon */}
+            <div className="relative flex items-center justify-center">
+              <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-amber-500 via-orange-500 to-amber-300 flex items-center justify-center shadow-inner group-hover:rotate-12 transition-transform">
+                <Sparkles className="w-4 h-4 text-white animate-pulse" />
+              </div>
+              <span className="absolute -top-0.5 -right-0.5 flex h-2.5 w-2.5">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500 border border-white" />
+              </span>
+            </div>
+
+            {/* Typography */}
+            <div className="flex items-center gap-1.5 leading-none">
+              <span className="font-black text-sm tracking-wide text-white drop-shadow-sm">Shushi AI</span>
+              <span className="text-[8px] bg-amber-400/25 text-amber-300 font-black px-1.5 py-0.5 rounded-full border border-amber-400/40">
+                LIVE
+              </span>
+            </div>
+          </button>
+        </div>
       )}
 
       {/* Collapsible Chat Drawer */}
       {isOpen && (
-        <div className="bg-white rounded-3xl max-w-sm sm:max-w-md w-[90vw] sm:w-[400px] h-[540px] shadow-2xl border border-sand-200 flex flex-col overflow-hidden animate-in fade-in slide-in-from-bottom-5 duration-300">
+        <div className="bg-white rounded-3xl max-w-sm sm:max-w-md w-[92vw] sm:w-[420px] h-[520px] sm:h-[560px] max-h-[85vh] shadow-[0_25px_60px_-15px_rgba(0,0,0,0.35)] border border-sand-200 flex flex-col overflow-hidden animate-in fade-in slide-in-from-bottom-5 duration-300">
           
           {/* Drawer Header */}
-          <div className="bg-[#14382B] text-white p-4 flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-full bg-white/10 flex items-center justify-center text-amber-400">
-                <Sparkles className="w-5 h-5" />
+          <div className="bg-gradient-to-r from-[#0C241B] via-[#14382B] to-[#1B4D36] text-white p-4 flex items-center justify-between border-b border-white/10">
+            <div className="flex items-center gap-3">
+              <div className="relative">
+                <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-amber-500 via-orange-500 to-amber-300 flex items-center justify-center text-white shadow-md">
+                  <Sparkles className="w-5 h-5 text-white animate-pulse" />
+                </div>
+                <span className="absolute -bottom-0.5 -right-0.5 flex h-3 w-3">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                  <span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-500 border-2 border-[#14382B]" />
+                </span>
               </div>
               <div>
-                <h3 className="font-extrabold text-sm leading-tight">Shushi AI Concierge</h3>
-                <p className="text-[10px] text-sand-200 flex items-center gap-1">
-                  <Sparkles className="w-3 h-3 text-[#FF5722]" /> Powered by Gemini AI 1.5
+                <div className="flex items-center gap-2">
+                  <h3 className="font-black text-sm leading-tight text-white">Shushi AI Concierge</h3>
+                  <span className="text-[9px] font-black bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded-full border border-emerald-500/30">
+                    Online
+                  </span>
+                </div>
+                <p className="text-[10px] text-sand-300 flex items-center gap-1 mt-0.5">
+                  <Sparkles className="w-3 h-3 text-amber-400" /> Powered by Gemini AI 1.5 &bull; Real-Time Menus
                 </p>
               </div>
             </div>
 
             <button
               onClick={() => setIsOpen(false)}
-              className="p-1.5 text-sand-200 hover:text-white rounded-full hover:bg-white/10 cursor-pointer"
+              className="p-1.5 text-sand-300 hover:text-white rounded-xl hover:bg-white/10 transition-colors cursor-pointer"
+              title="Minimize Shushi AI"
             >
               <X className="w-5 h-5" />
             </button>

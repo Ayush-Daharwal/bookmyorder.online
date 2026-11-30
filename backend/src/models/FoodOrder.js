@@ -9,6 +9,7 @@ const orderItemSchema = new mongoose.Schema({
   portion: { type: String, enum: ['default', 'half', 'full'], default: 'default' },
   price: { type: Number, required: true },
   quantity: { type: Number, required: true, default: 1 },
+  isVeg: { type: Boolean, default: true },
   customNote: { type: String, default: '' },
 });
 
@@ -50,6 +51,11 @@ const foodOrderSchema = new mongoose.Schema(
     prepTargetTime: {
       type: String, // e.g. "20 mins" or target time "08:15 PM"
       default: '20 mins',
+    },
+    channel: {
+      type: String,
+      enum: ['web', 'app'],
+      default: 'web',
     },
   },
   { timestamps: true }

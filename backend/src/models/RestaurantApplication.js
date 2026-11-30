@@ -70,6 +70,17 @@ const restaurantApplicationSchema = new mongoose.Schema(
       type: String,
       required: true,
     },
+    totalTables: {
+      type: Number,
+      default: 15,
+    },
+    seatingBreakdown: {
+      corner: { type: Number, default: 3 },
+      window: { type: Number, default: 3 },
+      booth: { type: Number, default: 2 },
+      center: { type: Number, default: 4 },
+      terrace: { type: Number, default: 3 },
+    },
     photos: {
       cardBanner: { type: String, required: true },
       front: { type: String, required: true },

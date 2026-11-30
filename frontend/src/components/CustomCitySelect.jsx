@@ -2,11 +2,22 @@ import React, { useState, useEffect, useRef } from 'react';
 import { MapPin, Compass, Check, AlertCircle, Sparkles } from 'lucide-react';
 
 const KNOWN_CITIES = [
+  'Nehru Nagar, Bhopal',
+  'MP Nagar, Bhopal',
+  'Arera Colony, Bhopal',
+  'Bittan Market, Bhopal',
+  'Gulmohar, Bhopal',
+  'MANIT Campus, Bhopal',
+  'TT Nagar & New Market, Bhopal',
+  'Kolar Road, Bhopal',
+  'Hoshangabad Road, Bhopal',
+  'Shahpura, Bhopal',
+  'VIP Road & Lake View, Bhopal',
+  'Bairagarh, Bhopal',
+  'Lalghati & Airport Road, Bhopal',
   'Bhopal', 'Indore', 'Delhi', 'Mumbai', 'Bengaluru', 'Pune', 'Hyderabad',
   'Chennai', 'Kolkata', 'Jaipur', 'Ahmedabad', 'Lucknow', 'Chandigarh',
-  'Noida', 'Gurgaon', 'Gwalior', 'Jabalpur', 'Ujjain', 'Nagpur', 'Surat',
-  'Kanpur', 'Patna', 'Agra', 'Varanasi', 'Nashik', 'Vadodara', 'Rajkot',
-  'Kochi', 'Thiruvananthapuram', 'Coimbatore', 'Mysuru', 'Visakhapatnam'
+  'Noida', 'Gurgaon', 'Gwalior', 'Jabalpur', 'Ujjain', 'Nagpur', 'Surat'
 ];
 
 // Levenshtein distance for fuzzy matching typos
