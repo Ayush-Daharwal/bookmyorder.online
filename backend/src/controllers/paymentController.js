@@ -2,14 +2,20 @@ import crypto from 'crypto';
 import { FoodOrder } from '../models/FoodOrder.js';
 import { TableBooking } from '../models/TableBooking.js';
 
-const CASHFREE_APP_ID = process.env.CASHFREE_APP_ID || 'TEST430329ae80e0f32e41a393d78b923034';
-const CASHFREE_SECRET_KEY = process.env.CASHFREE_SECRET_KEY || 'TESTaf195616268bd6202eeb3bf8dc458956e7192a85';
-const CASHFREE_API_URL = process.env.CASHFREE_API_URL || 'https://sandbox.cashfree.com/pg';
+const getCashfreeConfig = () => ({
+  appId: (process.env.CASHFREE_APP_ID || '').trim(),
+  secretKey: (process.env.CASHFREE_SECRET_KEY || '').trim(),
+  apiUrl: (process.env.CASHFREE_API_URL || 'https://sandbox.cashfree.com/pg').trim().replace(/\/+$/, ''),
+});
 
 // @desc    Create Cashfree Order Session
 // @route   POST /api/payments/create-order
 export const createCashfreeOrder = async (req, res) => {
   try {
+    const { appId: CASHFREE_APP_ID, secretKey: CASHFREE_SECRET_KEY, apiUrl: CASHFREE_API_URL } = getCashfreeConfig();
+    if (!CASHFREE_APP_ID || !CASHFREE_SECRET_KEY) {
+      return res.status(500).json({ message: 'Payment gateway is not configured on the server.' });
+    }
     const { foodOrderId, bookingId } = req.body;
     let order = null;
     let amount = 0;
@@ -58,8 +64,8 @@ export const createCashfreeOrder = async (req, res) => {
         customer_phone: req.user.phone.length === 10 ? req.user.phone : '9876543210',
       },
       order_meta: {
-        return_url: `${process.env.FRONTEND_URL || 'http://localhost:5173'}?cf_order_id={order_id}`,
-        notify_url: `${process.env.BACKEND_URL || 'http://localhost:5000'}/api/payments/webhook`,
+        return_url: `${(process.env.FRONTEND_URL || req.headers.origin || 'http://localhost:5180').replace(/\/+$/, '')}?cf_order_id={order_id}`,
+        notify_url: `${(process.env.BACKEND_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '')}/api/payments/webhook`,
       },
     };
 
@@ -103,6 +109,10 @@ export const createCashfreeOrder = async (req, res) => {
 // @route   GET /api/payments/verify/:orderId
 export const verifyCashfreePayment = async (req, res) => {
   try {
+    const { appId: CASHFREE_APP_ID, secretKey: CASHFREE_SECRET_KEY, apiUrl: CASHFREE_API_URL } = getCashfreeConfig();
+    if (!CASHFREE_APP_ID || !CASHFREE_SECRET_KEY) {
+      return res.status(500).json({ message: 'Payment gateway is not configured on the server.' });
+    }
     const { orderId } = req.params;
 
     const response = await fetch(`${CASHFREE_API_URL}/orders/${orderId}`, {

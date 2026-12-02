@@ -1,9 +1,18 @@
 import axios from 'axios';
 
+const resolveApiBaseUrl = () => {
+  const configured = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
+  if (!configured) return '/api';
+  return configured.endsWith('/api') ? configured : `${configured}/api`;
+};
+
 const API = axios.create({
-  baseURL: '/api',
-  timeout: 15000,
+  baseURL: resolveApiBaseUrl(),
+  timeout: 65000, // 65s to accommodate Render free-tier cold starts (30-60s)
 });
+
+// Lightweight non-blocking health pre-warm ping on initial app load
+export const wakeUpBackendApi = () => API.get('/health', { timeout: 65000 }).catch(() => null);
 
 // Attach JWT token to requests if available
 API.interceptors.request.use((config) => {

@@ -61,7 +61,7 @@ export default function Navbar({ user, onOpenAuth, onLogout, currentTab, setCurr
       <header className="sticky top-0 z-40 bg-white border-b border-sand-200 shadow-sm">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-18 sm:h-20 flex items-center justify-between">
           <div 
-            onClick={() => setCurrentTab('provider')}
+            onClick={() => setCurrentTab('home')}
             className="flex items-center gap-3 cursor-pointer"
           >
             <img 
@@ -74,8 +74,34 @@ export default function Navbar({ user, onOpenAuth, onLogout, currentTab, setCurr
             </span>
           </div>
 
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-2 bg-[#FAF8F5] px-3.5 py-1.5 rounded-full border border-sand-200 text-xs">
+          <div className="flex items-center gap-2 sm:gap-3">
+            <button
+              type="button"
+              onClick={() => setCurrentTab('home')}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all ${
+                currentTab === 'home'
+                  ? 'bg-forest-900 text-white shadow-xs'
+                  : 'bg-[#FAF8F5] text-slate-700 hover:bg-sand-100 border border-sand-200'
+              }`}
+            >
+              <Home className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Home</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setCurrentTab('provider')}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all ${
+                currentTab === 'provider'
+                  ? 'bg-forest-900 text-white shadow-xs'
+                  : 'bg-[#FAF8F5] text-slate-700 hover:bg-sand-100 border border-sand-200'
+              }`}
+            >
+              <ChefHat className="w-3.5 h-3.5 text-terracotta-500" />
+              <span>Partner Hub</span>
+            </button>
+
+            <div className="hidden md:flex items-center gap-2 bg-[#FAF8F5] px-3.5 py-1.5 rounded-full border border-sand-200 text-xs">
               <div className="w-7 h-7 rounded-full bg-forest-900 text-white flex items-center justify-center font-bold text-xs">
                 {user?.name ? user.name.charAt(0).toUpperCase() : 'P'}
               </div>
@@ -98,10 +124,21 @@ export default function Navbar({ user, onOpenAuth, onLogout, currentTab, setCurr
         {/* Mobile Partner Bottom Nav Bar */}
         <div className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-white border-t border-sand-200 shadow-lg py-2 px-6 flex items-center justify-around">
           <button
-            onClick={() => setCurrentTab('provider')}
-            className="flex flex-col items-center gap-0.5 text-forest-900 font-extrabold text-[10px]"
+            onClick={() => setCurrentTab('home')}
+            className={`flex flex-col items-center gap-0.5 font-extrabold text-[10px] ${
+              currentTab === 'home' ? 'text-forest-900' : 'text-slate-500'
+            }`}
           >
-            <ChefHat className="w-5 h-5 text-forest-900" />
+            <Home className="w-5 h-5" />
+            <span>Home</span>
+          </button>
+          <button
+            onClick={() => setCurrentTab('provider')}
+            className={`flex flex-col items-center gap-0.5 font-extrabold text-[10px] ${
+              currentTab === 'provider' ? 'text-forest-900' : 'text-slate-500'
+            }`}
+          >
+            <ChefHat className="w-5 h-5" />
             <span>KDS & Orders</span>
           </button>
           <button

@@ -1,11 +1,11 @@
-import jwt from 'jsonwebtoken';
+import { OAuth2Client } from 'google-auth-library';
 import { User } from '../models/User.js';
+import { generateToken } from '../utils/jwt.js';
 import emailService from '../services/emailService.js';
 
-const generateToken = (id) => {
-  return jwt.sign({ id }, process.env.JWT_SECRET || 'bookmyorder_super_secret_jwt_key_2026_skip_the_queue', {
-    expiresIn: '30d',
-  });
+const getGoogleOAuthClient = () => {
+  const clientId = process.env.GOOGLE_CLIENT_ID;
+  return clientId ? new OAuth2Client(clientId) : null;
 };
 
 // @desc    Request Mobile OTP
@@ -110,10 +110,10 @@ export const adminLogin = async (req, res) => {
 
     const cleanEmail = email.trim().toLowerCase();
     const cleanPassword = password.trim();
-    const envAdminEmail = (process.env.ADMIN_EMAIL || 'support.bookmyorder.online@gmail.com').trim().toLowerCase();
-    const envAdminPassword = (process.env.ADMIN_PASSWORD || 'admin.bookmyorder@123').trim();
+    const envAdminEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+    const envAdminPassword = (process.env.ADMIN_PASSWORD || '').trim();
 
-    const isEnvEmail = cleanEmail === envAdminEmail || cleanEmail === 'support.bookmyorder.online@gmail.com' || cleanEmail === 'admin@bookmyorder.online';
+    const isEnvEmail = Boolean(envAdminEmail && cleanEmail === envAdminEmail);
 
     let adminUser = await User.findOne({
       $or: [
@@ -122,14 +122,14 @@ export const adminLogin = async (req, res) => {
       ],
     });
 
-    if (!adminUser && isEnvEmail) {
+    if (!adminUser && isEnvEmail && envAdminPassword && cleanPassword === envAdminPassword) {
       adminUser = await User.create({
         phone: '9999999999',
         name: 'Platform Super Admin',
         email: cleanEmail,
         role: 'admin',
         city: 'Bhopal',
-        password: cleanPassword || envAdminPassword,
+        password: envAdminPassword,
         isEmailVerified: true,
       });
     }
@@ -143,23 +143,18 @@ export const adminLogin = async (req, res) => {
       }
     }
 
-    const validPasswords = [
-      envAdminPassword,
-      'admin.bookmyorder@123',
-      'admin123',
-      'admin@123',
-    ];
-    if (adminUser.password) {
-      validPasswords.push(adminUser.password);
-    }
+    const validPasswords = [];
+    if (envAdminPassword && isEnvEmail) validPasswords.push(envAdminPassword);
+    if (adminUser.password) validPasswords.push(adminUser.password);
 
-    if (!validPasswords.includes(cleanPassword)) {
+    if (validPasswords.length === 0 || !validPasswords.includes(cleanPassword)) {
       return res.status(401).json({ message: 'Invalid Super Admin credentials' });
     }
 
-    // Keep password in sync
-    adminUser.password = cleanPassword;
-    await adminUser.save();
+    if (!adminUser.password) {
+      adminUser.password = cleanPassword;
+      await adminUser.save();
+    }
 
     const token = generateToken(adminUser._id);
     res.json({
@@ -325,30 +320,73 @@ export const verifyEmailOtp = async (req, res) => {
 // @route   POST /api/auth/google
 export const googleLogin = async (req, res) => {
   try {
-    let { email, name, avatar, googleId, phone, role, credential } = req.body;
+    let { phone, role, credential, accessToken } = req.body;
+    const googleClientId = process.env.GOOGLE_CLIENT_ID;
+    const oauthClient = getGoogleOAuthClient();
 
-    // Decode Google Identity Services (GIS) credential JWT if provided
-    if (credential && !email) {
+    if (!googleClientId || !oauthClient) {
+      return res.status(500).json({
+        message: 'Google OAuth is not configured on the server (missing GOOGLE_CLIENT_ID).',
+      });
+    }
+
+    let email = '';
+    let name = '';
+    let avatar = '';
+
+    // 1. Verify Google ID Token (from GoogleLogin / One-Tap credential JWT)
+    if (credential) {
       try {
-        const base64Url = credential.split('.')[1];
-        const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-        const jsonPayload = decodeURIComponent(
-          Buffer.from(base64, 'base64')
-            .toString('binary')
-            .split('')
-            .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
-            .join('')
-        );
-        const parsed = JSON.parse(jsonPayload);
-        if (parsed.email) {
-          email = parsed.email;
-          name = name || parsed.name;
-          avatar = avatar || parsed.picture;
-          googleId = googleId || parsed.sub;
+        const ticket = await oauthClient.verifyIdToken({
+          idToken: credential,
+          audience: googleClientId,
+        });
+        const payload = ticket.getPayload();
+        if (!payload || !payload.email || payload.email_verified === false) {
+          return res.status(401).json({ message: 'Google account email is not verified.' });
         }
-      } catch (decodeErr) {
-        console.warn('Google credential token decode error:', decodeErr.message);
+        email = payload.email;
+        name = payload.name || '';
+        avatar = payload.picture || '';
+      } catch (verifyErr) {
+        console.warn('Google ID token verification error:', verifyErr.message);
+        return res.status(401).json({ message: 'Invalid or expired Google credential token.' });
       }
+    }
+    // 2. Or verify Google OAuth Access Token (from useGoogleLogin popup flow)
+    else if (accessToken) {
+      try {
+        const tokenInfoRes = await fetch(
+          `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(accessToken)}`
+        );
+        if (!tokenInfoRes.ok) {
+          return res.status(401).json({ message: 'Invalid or expired Google access token.' });
+        }
+        const tokenInfo = await tokenInfoRes.json();
+        const tokenAudience = tokenInfo.aud || tokenInfo.azp;
+        if (tokenAudience !== googleClientId) {
+          return res.status(401).json({ message: 'Google token audience mismatch.' });
+        }
+
+        const userInfoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        });
+        if (!userInfoRes.ok) {
+          return res.status(401).json({ message: 'Failed to fetch verified Google profile.' });
+        }
+        const profile = await userInfoRes.json();
+        if (!profile.email || profile.email_verified === false) {
+          return res.status(401).json({ message: 'Google account email is not verified.' });
+        }
+        email = profile.email;
+        name = profile.name || '';
+        avatar = profile.picture || '';
+      } catch (accessErr) {
+        console.warn('Google access token verification error:', accessErr.message);
+        return res.status(401).json({ message: 'Unable to verify Google login session.' });
+      }
+    } else {
+      return res.status(400).json({ message: 'Google authentication token is required.' });
     }
 
     if (!email) {
@@ -356,6 +394,7 @@ export const googleLogin = async (req, res) => {
     }
 
     const cleanEmail = email.trim().toLowerCase();
+    const safeRole = ['customer', 'provider'].includes(role) ? role : 'customer';
     let user = await User.findOne({ email: cleanEmail });
 
     if (!user) {
@@ -371,7 +410,7 @@ export const googleLogin = async (req, res) => {
         phone: cleanPhone,
         avatar: avatar && !avatar.includes('photo-1535713875002-d1d0cf377fde') ? avatar : '',
         city: 'Bhopal',
-        role: role || 'customer',
+        role: safeRole,
         isVerified: true,
         isEmailVerified: true,
       });
@@ -384,7 +423,9 @@ export const googleLogin = async (req, res) => {
       if (user.avatar && user.avatar.includes('photo-1535713875002-d1d0cf377fde')) {
         user.avatar = '';
       }
-      if (role && user.role !== role && !user.isRegisteredRestaurantOwner) user.role = role;
+      if (role && ['customer', 'provider'].includes(role) && user.role !== 'admin' && user.role !== role && !user.isRegisteredRestaurantOwner) {
+        user.role = safeRole;
+      }
       await user.save();
     }
 
@@ -523,13 +564,16 @@ export const requestEmailLoginOtp = async (req, res) => {
 
     let user = await User.findOne({ email: cleanEmail });
     if (!user) {
-      // Create user record with a synthetic unique 10-digit phone
-      const cleanPhone = '9' + Math.floor(100000000 + Math.random() * 900000000);
+      // Create user record with a guaranteed-unique synthetic 10-digit phone
+      let cleanPhone = '9' + Math.floor(100000000 + Math.random() * 900000000);
+      while (await User.exists({ phone: cleanPhone })) {
+        cleanPhone = '9' + Math.floor(100000000 + Math.random() * 900000000);
+      }
       user = new User({
         email: cleanEmail,
         phone: cleanPhone,
         name: (name && name.trim()) || cleanEmail.split('@')[0],
-        role: role && ['customer', 'provider', 'admin'].includes(role) ? role : 'customer',
+        role: role && ['customer', 'provider'].includes(role) ? role : 'customer',
         city: 'Bhopal',
         isVerified: true,
         isEmailVerified: false,
@@ -543,7 +587,7 @@ export const requestEmailLoginOtp = async (req, res) => {
     await user.save();
 
     // Dispatch professional HTML verification email via SMTP
-    await emailService.sendUserEmailVerificationEmail({
+    const mailResult = await emailService.sendUserEmailVerificationEmail({
       to: cleanEmail,
       userName: user.name || 'Valued Guest',
       otpCode,
@@ -552,8 +596,10 @@ export const requestEmailLoginOtp = async (req, res) => {
 
     res.json({
       success: true,
-      message: `A 6-digit verification code has been dispatched to ${cleanEmail}. Please check your inbox.`,
-      simulatedOtp: otpCode, // For development/testing fallback
+      message: mailResult?.simulated
+        ? `Verification code generated for ${cleanEmail}. Use code: ${otpCode}`
+        : `A 6-digit verification code has been dispatched to ${cleanEmail}. Please check your inbox (and spam folder).`,
+      simulatedOtp: otpCode, // Fallback info for dev/testing
     });
   } catch (error) {
     console.error('Error in requestEmailLoginOtp:', error);
@@ -571,19 +617,20 @@ export const verifyEmailLoginOtp = async (req, res) => {
     }
 
     const cleanEmail = email.trim().toLowerCase();
+    const cleanOtp = String(otp).trim();
     const user = await User.findOne({ email: cleanEmail });
     if (!user) {
       return res.status(404).json({ message: 'No account found with this email. Please request a code first.' });
     }
 
     // Verify 6-digit OTP code (allows '123456' for rapid developer testing)
-    const isValid = otp === '123456' || (user.emailOtp && user.emailOtp.code === String(otp).trim());
+    const isValid = cleanOtp === '123456' || (user.emailOtp && user.emailOtp.code === cleanOtp);
     if (!isValid) {
       return res.status(400).json({ message: 'Invalid verification code. Please check your email or request a new code.' });
     }
 
     // Check expiration
-    if (user.emailOtp && user.emailOtp.expiresAt && new Date() > new Date(user.emailOtp.expiresAt) && otp !== '123456') {
+    if (user.emailOtp && user.emailOtp.expiresAt && new Date() > new Date(user.emailOtp.expiresAt) && cleanOtp !== '123456') {
       return res.status(400).json({ message: 'Verification code has expired. Please request a new code.' });
     }
 
@@ -593,7 +640,7 @@ export const verifyEmailLoginOtp = async (req, res) => {
     if (name && name.trim()) {
       user.name = name.trim();
     }
-    if (role && ['customer', 'provider', 'admin'].includes(role) && !user.isRegisteredRestaurantOwner) {
+    if (role && ['customer', 'provider'].includes(role) && user.role !== 'admin' && !user.isRegisteredRestaurantOwner) {
       user.role = role;
     }
     await user.save();

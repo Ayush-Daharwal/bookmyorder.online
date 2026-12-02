@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { X, Smartphone, ShieldCheck, Mail, Lock, Sparkles, ArrowRight, KeyRound, CheckCircle2 } from 'lucide-react';
+import React, { useState, useRef, useEffect } from 'react';
+import { useGoogleLogin } from '@react-oauth/google';
+import { X, Smartphone, ShieldCheck, Mail, Lock, ArrowRight, CheckCircle2 } from 'lucide-react';
 import {
   requestOtpApi,
   verifyOtpApi,
@@ -11,11 +12,11 @@ import {
 } from '../services/api';
 import PolicyModal from './PolicyModal';
 
-export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
-  // Top-level mode: 'login' | 'google' | 'forgot_password'
+export default function AuthModal({ isOpen, onClose, onAuthSuccess, onOpenLegalPage = null }) {
+  // Top-level mode: 'login' | 'forgot_password'
   const [authMode, setAuthMode] = useState('login');
-  // In 'login' mode, dual options: 'phone' or 'email'
-  const [loginMethod, setLoginMethod] = useState('phone'); // 'phone' | 'email'
+  // In 'login' mode, dual options: 'email' (left) or 'phone' (right)
+  const [loginMethod, setLoginMethod] = useState('email'); // 'email' | 'phone'
 
   // Phone OTP state
   const [phoneStep, setPhoneStep] = useState(1); // 1: Phone input, 2: OTP input
@@ -31,16 +32,26 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
   const [name, setName] = useState('');
   const [city, setCity] = useState('Bhopal');
   const [role, setRole] = useState('customer');
+  const roleRef = useRef(role);
+  useEffect(() => {
+    roleRef.current = role;
+  }, [role]);
 
   const [loading, setLoading] = useState(false);
+  const [slowServerNotice, setSlowServerNotice] = useState(false);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
   const [policyModal, setPolicyModal] = useState({ isOpen: false, tab: 'terms' });
 
-  // Google Sign-in state
-  const [googleEmail, setGoogleEmail] = useState('');
-  const [googleName, setGoogleName] = useState('');
-  const [googlePhone, setGooglePhone] = useState('');
+  // Notify user gently if cold-start wake-up takes >4 seconds
+  useEffect(() => {
+    if (!loading) {
+      setSlowServerNotice(false);
+      return;
+    }
+    const timer = setTimeout(() => setSlowServerNotice(true), 4000);
+    return () => clearTimeout(timer);
+  }, [loading]);
 
   // Forgot / Reset Password state
   const [forgotStep, setForgotStep] = useState(1); // 1: Input email/phone, 2: OTP + new password
@@ -48,41 +59,64 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
   const [forgotOtp, setForgotOtp] = useState('');
   const [newPassword, setNewPassword] = useState('');
 
-  if (!isOpen) return null;
+  // Real Google OAuth Popup Flow (Implicit Access Token verified server-side; no Client Secret needed)
+  const triggerGooglePopup = useGoogleLogin({
+    scope: 'openid email profile',
+    onSuccess: async (tokenResponse) => {
+      setError('');
+      setInfo('');
+      setLoading(true);
+      try {
+        const res = await googleLoginApi({
+          accessToken: tokenResponse.access_token,
+          role: roleRef.current || 'customer',
+        });
+        localStorage.setItem('bmo_token', res.data.token);
+        onAuthSuccess(res.data.user);
+        onClose();
+      } catch (err) {
+        setError(err.response?.data?.message || 'Google sign-in failed. Please try again.');
+      } finally {
+        setLoading(false);
+      }
+    },
+    onError: (errResponse) => {
+      setLoading(false);
+      setError(
+        errResponse?.error_description ||
+        'Google sign-in popup was closed or blocked. Please allow popups and try again.'
+      );
+    },
+  });
 
-  // Google OAuth flow
-  const handleCustomGoogleSignIn = async (e, customPayload = null) => {
-    if (e && e.preventDefault) e.preventDefault();
+  const handleGoogleOAuthClick = () => {
     setError('');
     setInfo('');
-    setLoading(true);
-    try {
-      const emailToUse = customPayload?.email || googleEmail.trim();
-      if (!emailToUse || !emailToUse.includes('@')) {
-        setError('Please enter a valid Google email address.');
-        setLoading(false);
-        return;
-      }
-
-      const payload = {
-        email: emailToUse,
-        name: customPayload?.name || googleName.trim() || emailToUse.split('@')[0],
-        phone: customPayload?.phone || (googlePhone.trim().length === 10 ? googlePhone.trim() : undefined),
-        role: role || 'customer',
-        avatar: customPayload?.avatar || '',
-        googleId: customPayload?.googleId || ('google_' + Math.floor(100000 + Math.random() * 900000)),
-      };
-
-      const res = await googleLoginApi(payload);
-      localStorage.setItem('bmo_token', res.data.token);
-      onAuthSuccess(res.data.user);
-      onClose();
-    } catch (err) {
-      setError(err.response?.data?.message || 'Google sign-in failed');
-    } finally {
-      setLoading(false);
+    if (!import.meta.env.VITE_GOOGLE_CLIENT_ID) {
+      setError('Google OAuth Client ID is missing in frontend/.env (VITE_GOOGLE_CLIENT_ID).');
+      return;
     }
+    triggerGooglePopup();
   };
+
+  if (!isOpen) return null;
+
+  const renderGoogleButton = () => (
+    <button
+      type="button"
+      onClick={handleGoogleOAuthClick}
+      disabled={loading}
+      className="w-full py-3 px-4 rounded-2xl border border-sand-300 bg-white hover:bg-sand-50 text-slate-800 font-extrabold text-xs shadow-sm transition-all flex items-center justify-center gap-3 cursor-pointer disabled:opacity-50"
+    >
+      <svg className="w-4 h-4" viewBox="0 0 24 24">
+        <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+        <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+        <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
+        <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
+      </svg>
+      {loading ? 'Connecting to Google...' : 'Continue with Google'}
+    </button>
+  );
 
   // Phone OTP Flow
   const handleRequestPhoneOtp = async (e) => {
@@ -202,7 +236,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in">
       <div className="bg-white rounded-3xl max-w-md w-full p-6 sm:p-8 shadow-2xl relative border border-sand-200 max-h-[90vh] overflow-y-auto">
-        
+
         {/* Close Button */}
         <button
           onClick={onClose}
@@ -216,22 +250,18 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
         <div className="text-center mb-5">
           <img src="/logo.png" alt="bookmyorder" className="h-10 mx-auto mb-2 object-contain" />
           <h3 className="text-xl font-bold text-forest-900">
-            {authMode === 'forgot_password' 
-              ? 'Reset Account Password' 
-              : authMode === 'google'
-              ? 'Sign In with Google'
+            {authMode === 'forgot_password'
+              ? 'Reset Account Password'
               : loginMethod === 'email'
-              ? (emailStep === 1 ? 'Sign In with Email' : 'Verify Email Code')
-              : (phoneStep === 1 ? 'Sign In with Phone' : 'Enter 4-Digit Security Code')}
+                ? (emailStep === 1 ? 'Sign In with Email' : 'Verify Email Code')
+                : (phoneStep === 1 ? 'Sign In with Phone' : 'Enter 4-Digit Security Code')}
           </h3>
           <p className="text-xs text-slate-500 mt-1">
             {authMode === 'forgot_password'
               ? 'Receive an email OTP to securely reset your credentials'
-              : authMode === 'google'
-              ? 'Instant verification & secure login with your Google account'
               : loginMethod === 'email'
-              ? 'Receive an official verification OTP directly to your email address'
-              : 'Fast, secure dining & partner authentication via SMS OTP'}
+                ? 'Receive an official verification OTP directly to your email address'
+                : 'Fast, secure dining & partner authentication via SMS OTP'}
           </p>
         </div>
 
@@ -247,25 +277,18 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
           </div>
         )}
 
-        {/* Dual Mode Switcher (Visible in standard login mode) */}
+        {loading && slowServerNotice && (
+          <div className="mb-4 p-3 bg-amber-50 text-amber-900 text-xs rounded-xl font-medium border border-amber-200 flex items-center gap-2">
+            <span className="inline-block w-2 h-2 rounded-full bg-amber-500 animate-ping shrink-0" />
+            <span>
+              Please wait, waking up server &amp; sending OTP… First request after idle time may take 30–60 seconds.
+            </span>
+          </div>
+        )}
+
+        {/* Dual Mode Switcher (Left: Login with Email, Right: Login with Phone) */}
         {authMode === 'login' && (
           <div className="flex bg-sand-100 p-1 rounded-2xl mb-5 border border-sand-200">
-            <button
-              type="button"
-              onClick={() => {
-                setLoginMethod('phone');
-                setError('');
-                setInfo('');
-              }}
-              className={`flex-1 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                loginMethod === 'phone'
-                  ? 'bg-white text-forest-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Smartphone className="w-3.5 h-3.5 text-terracotta-500" />
-              Login with Phone
-            </button>
             <button
               type="button"
               onClick={() => {
@@ -273,116 +296,33 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
                 setError('');
                 setInfo('');
               }}
-              className={`flex-1 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                loginMethod === 'email'
-                  ? 'bg-white text-forest-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
+              className={`flex-1 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${loginMethod === 'email'
+                ? 'bg-white text-forest-900 shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+                }`}
             >
               <Mail className="w-3.5 h-3.5 text-terracotta-500" />
               Login with Email
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setLoginMethod('phone');
+                setError('');
+                setInfo('');
+              }}
+              className={`flex-1 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${loginMethod === 'phone'
+                ? 'bg-white text-forest-900 shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+                }`}
+            >
+              <Smartphone className="w-3.5 h-3.5 text-terracotta-500" />
+              Login with Phone
+            </button>
           </div>
         )}
 
-        {authMode === 'google' ? (
-          /* ================= GOOGLE OAUTH VIEW ================= */
-          <form onSubmit={(e) => handleCustomGoogleSignIn(e)} className="space-y-4 text-xs">
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">
-                Google Account / Gmail Address <span className="text-rose-500">*</span>
-              </label>
-              <div className="relative">
-                <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
-                <input
-                  type="email"
-                  required
-                  value={googleEmail}
-                  onChange={(e) => setGoogleEmail(e.target.value)}
-                  placeholder="e.g. yourname@gmail.com"
-                  className="w-full pl-10 pr-4 py-3 rounded-2xl border border-sand-200 bg-sand-50 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#14382B]"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Full Name (Optional)</label>
-                <input
-                  type="text"
-                  value={googleName}
-                  onChange={(e) => setGoogleName(e.target.value)}
-                  placeholder="e.g. Rahul, Priya or Alex"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-sand-200 bg-sand-50 text-xs font-semibold text-slate-900 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Mobile (Optional 10 Digits)</label>
-                <input
-                  type="tel"
-                  maxLength={10}
-                  value={googlePhone}
-                  onChange={(e) => setGooglePhone(e.target.value)}
-                  placeholder="9876543210"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-sand-200 bg-sand-50 text-xs font-semibold text-slate-900 focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">Account Role</label>
-              <select
-                value={role}
-                onChange={(e) => setRole(e.target.value)}
-                className="w-full px-4 py-2.5 rounded-xl border border-sand-200 focus:outline-none text-xs font-medium bg-sand-50"
-              >
-                <option value="customer">Diner / Customer</option>
-                <option value="provider">Restaurant Partner / Owner</option>
-              </select>
-            </div>
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full gradient-orange-btn text-white py-3.5 rounded-2xl font-bold text-sm shadow cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
-            >
-              <svg className="w-4 h-4 bg-white rounded-full p-0.5" viewBox="0 0 24 24">
-                <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
-                <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
-                <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
-                <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
-              </svg>
-              {loading ? 'Authenticating & Verifying...' : 'Sign In with Google Account'}
-            </button>
-
-            {/* Quick 1-click Demo Google Button */}
-            <button
-              type="button"
-              disabled={loading}
-              onClick={() =>
-                handleCustomGoogleSignIn(null, {
-                  email: 'demo.diner@gmail.com',
-                  name: 'Demo Diner',
-                  phone: '9876543210',
-                  googleId: 'google_demo_diner_123',
-                  avatar: '',
-                })
-              }
-              className="w-full py-2.5 px-3 rounded-xl border border-sand-300 bg-sand-50 hover:bg-sand-100 text-slate-700 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              ⚡ Instant 1-Click Demo Login (Demo Diner - Google)
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setAuthMode('login')}
-              className="w-full text-xs font-semibold text-slate-500 hover:text-slate-800 text-center cursor-pointer pt-1"
-            >
-              ← Back to Standard Login
-            </button>
-          </form>
-        ) : authMode === 'forgot_password' ? (
+        {authMode === 'forgot_password' ? (
           /* ================= FORGOT / RESET PASSWORD VIEW ================= */
           forgotStep === 1 ? (
             <form onSubmit={handleRequestPasswordReset} className="space-y-4 text-xs">
@@ -406,7 +346,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
                 disabled={loading}
                 className="w-full gradient-orange-btn text-white py-3.5 rounded-2xl font-bold text-sm shadow cursor-pointer disabled:opacity-50"
               >
-                {loading ? 'Sending OTP Code...' : 'Request Password Reset OTP'}
+                {loading ? 'Please wait, sending OTP…' : 'Request Password Reset OTP'}
               </button>
 
               <button
@@ -475,20 +415,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
           emailStep === 1 ? (
             <div className="space-y-4">
               {/* Google OAuth Option */}
-              <button
-                type="button"
-                onClick={() => setAuthMode('google')}
-                disabled={loading}
-                className="w-full py-3 px-4 rounded-2xl border border-sand-300 bg-white hover:bg-sand-50 text-slate-800 font-extrabold text-xs shadow-sm transition-all flex items-center justify-center gap-3 cursor-pointer"
-              >
-                <svg className="w-4 h-4" viewBox="0 0 24 24">
-                  <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
-                  <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
-                  <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
-                  <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
-                </svg>
-                Continue with Google
-              </button>
+              {renderGoogleButton()}
 
               <div className="flex items-center gap-2 text-slate-300">
                 <hr className="flex-1 border-sand-200" />
@@ -542,7 +469,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
                   disabled={loading}
                   className="w-full gradient-orange-btn text-white py-3.5 rounded-2xl font-bold text-sm shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                 >
-                  {loading ? 'Dispatching Verification Email...' : 'Send Email Verification Code'}
+                  {loading ? 'Please wait, sending OTP…' : 'Send Email Verification Code'}
                   <ArrowRight className="w-4 h-4" />
                 </button>
 
@@ -622,84 +549,100 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
           /* ================= PHONE OTP LOGIN VIEW ================= */
           phoneStep === 1 ? (
             <div className="space-y-4">
-              {/* Google OAuth One-Click Button */}
-              <button
-                type="button"
-                onClick={() => setAuthMode('google')}
-                disabled={loading}
-                className="w-full py-3 px-4 rounded-2xl border border-sand-300 bg-white hover:bg-sand-50 text-slate-800 font-extrabold text-xs shadow-sm transition-all flex items-center justify-center gap-3 cursor-pointer"
-              >
-                <svg className="w-4 h-4" viewBox="0 0 24 24">
-                  <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
-                  <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
-                  <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
-                  <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
-                </svg>
-                Continue with Google
-              </button>
+              {/* Google OAuth One-Click Button (Active & Unblurred) */}
+              {renderGoogleButton()}
 
-              <div className="flex items-center gap-2 text-slate-300">
-                <hr className="flex-1 border-sand-200" />
-                <span className="text-[10px] text-slate-400 font-bold uppercase">Or Via Mobile Phone</span>
-                <hr className="flex-1 border-sand-200" />
-              </div>
+              {/* Phone Input Section Blurred with Temporary Unavailability Notice */}
+              <div className="relative rounded-2xl overflow-hidden">
+                <div
+                  aria-hidden="true"
+                  className="space-y-4 blur-[3px] opacity-60 pointer-events-none select-none py-1"
+                >
+                  <div className="flex items-center gap-2 text-slate-300">
+                    <hr className="flex-1 border-sand-200" />
+                    <span className="text-[10px] text-slate-400 font-bold uppercase">Or Via Mobile Phone</span>
+                    <hr className="flex-1 border-sand-200" />
+                  </div>
 
-              <form onSubmit={handleRequestPhoneOtp} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Mobile Phone Number</label>
-                  <div className="relative">
-                    <span className="absolute left-3.5 top-3 text-slate-500 font-bold text-sm">+91</span>
-                    <input
-                      type="tel"
-                      required
-                      maxLength={10}
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      className="w-full pl-14 pr-4 py-3 rounded-2xl border border-sand-200 focus:outline-none focus:border-terracotta-500 text-sm font-semibold text-slate-900 bg-sand-50"
-                      placeholder="Enter 10-digit mobile number"
-                    />
+                  <form onSubmit={handleRequestPhoneOtp} className="space-y-4">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">Mobile Phone Number</label>
+                      <div className="relative">
+                        <span className="absolute left-3.5 top-3 text-slate-500 font-bold text-sm">+91</span>
+                        <input
+                          type="tel"
+                          disabled
+                          tabIndex={-1}
+                          maxLength={10}
+                          value={phone}
+                          onChange={(e) => setPhone(e.target.value)}
+                          className="w-full pl-14 pr-4 py-3 rounded-2xl border border-sand-200 text-sm font-semibold text-slate-900 bg-sand-50"
+                          placeholder="Enter 10-digit mobile number"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">Account Role</label>
+                      <select
+                        disabled
+                        tabIndex={-1}
+                        value={role}
+                        onChange={(e) => setRole(e.target.value)}
+                        className="w-full px-4 py-3 rounded-2xl border border-sand-200 text-sm font-medium bg-sand-50"
+                      >
+                        <option value="customer">Diner / Customer</option>
+                        <option value="provider">Restaurant Partner / Owner</option>
+                      </select>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled
+                      tabIndex={-1}
+                      className="w-full gradient-orange-btn text-white py-3.5 rounded-2xl font-bold text-sm shadow-md flex items-center justify-center gap-2"
+                    >
+                      Request OTP Code
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+
+                    <div className="pt-1 flex items-center justify-between text-[11px] text-slate-500">
+                      <span className="bg-sand-100 px-2.5 py-0.5 rounded-full">
+                        Demo OTP: <strong>1234</strong>
+                      </span>
+                      <span className="text-[#FF5722] font-bold">Forgot Password?</span>
+                    </div>
+                  </form>
+                </div>
+
+                {/* Overlay Message */}
+                <div className="absolute inset-0 z-10 flex items-center justify-center p-3 bg-white/45 backdrop-blur-[1.5px]">
+                  <div className="bg-white/95 border border-amber-200 shadow-xl rounded-2xl p-4 sm:p-5 text-center max-w-xs space-y-3">
+                    <div className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-amber-100 text-amber-700 mx-auto">
+                      <Smartphone className="w-4 h-4" />
+                    </div>
+                    <p className="text-xs sm:text-sm font-extrabold text-slate-900 leading-snug">
+                      Login with Phone services are temporarily unavailable.
+                    </p>
+                    <p className="text-[11px] text-slate-600 font-medium leading-relaxed">
+                      Please try logging in with <strong className="text-forest-900">Google</strong> above or{' '}
+                      <strong className="text-forest-900">Email</strong>.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLoginMethod('email');
+                        setError('');
+                        setInfo('');
+                      }}
+                      className="w-full py-2 px-3 rounded-xl bg-forest-900 hover:bg-forest-950 text-white font-bold text-xs shadow-sm transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                    >
+                      <Mail className="w-3.5 h-3.5" />
+                      Try Login with Email
+                    </button>
                   </div>
                 </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Account Role</label>
-                  <select
-                    value={role}
-                    onChange={(e) => setRole(e.target.value)}
-                    className="w-full px-4 py-3 rounded-2xl border border-sand-200 focus:outline-none focus:border-terracotta-500 text-sm font-medium bg-sand-50"
-                  >
-                    <option value="customer">Diner / Customer</option>
-                    <option value="provider">Restaurant Partner / Owner</option>
-                  </select>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="w-full gradient-orange-btn text-white py-3.5 rounded-2xl font-bold text-sm shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-                >
-                  {loading ? 'Sending Code...' : 'Request OTP Code'}
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-
-                <div className="pt-1 flex items-center justify-between text-[11px] text-slate-500">
-                  <span className="bg-sand-100 px-2.5 py-0.5 rounded-full">
-                    Demo OTP: <strong>1234</strong>
-                  </span>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAuthMode('forgot_password');
-                      setError('');
-                      setInfo('');
-                    }}
-                    className="text-[#FF5722] hover:underline font-bold cursor-pointer"
-                  >
-                    Forgot Password?
-                  </button>
-                </div>
-              </form>
+              </div>
             </div>
           ) : (
             <form onSubmit={handleVerifyPhoneOtp} className="space-y-4">
@@ -787,6 +730,14 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
         isOpen={policyModal.isOpen}
         initialTab={policyModal.tab}
         onClose={() => setPolicyModal({ isOpen: false, tab: 'terms' })}
+        onOpenFullPage={
+          onOpenLegalPage
+            ? (docKey) => {
+              onClose();
+              onOpenLegalPage(docKey);
+            }
+            : null
+        }
       />
     </div>
   );

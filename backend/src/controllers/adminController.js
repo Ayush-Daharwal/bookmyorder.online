@@ -1,4 +1,3 @@
-import jwt from 'jsonwebtoken';
 import { User } from '../models/User.js';
 import { Restaurant } from '../models/Restaurant.js';
 import { FoodOrder } from '../models/FoodOrder.js';
@@ -7,14 +6,9 @@ import { Review } from '../models/Review.js';
 import { PlatformSettings } from '../models/PlatformSettings.js';
 import { PlatformExpense } from '../models/PlatformExpense.js';
 import { calculatePlatformFee } from '../utils/feeCalculator.js';
+import { generateToken } from '../utils/jwt.js';
 import cacheService from '../utils/cacheService.js';
 import emailService from '../services/emailService.js';
-
-const generateToken = (id) => {
-  return jwt.sign({ id }, process.env.JWT_SECRET || 'secret123', {
-    expiresIn: '30d',
-  });
-};
 
 // ==========================================
 // 1. ADMIN AUTH & PASSWORD RESET (No Autofill)
@@ -32,11 +26,10 @@ export const adminLogin = async (req, res) => {
 
     const cleanEmail = email.trim().toLowerCase();
     const cleanPassword = password.trim();
-    const envAdminEmail = (process.env.ADMIN_EMAIL || 'support.bookmyorder.online@gmail.com').trim().toLowerCase();
-    const envAdminPassword = (process.env.ADMIN_PASSWORD || 'admin.bookmyorder@123').trim();
+    const envAdminEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+    const envAdminPassword = (process.env.ADMIN_PASSWORD || '').trim();
 
-    // Check if matching Super Admin email
-    const isEnvEmail = cleanEmail === envAdminEmail || cleanEmail === 'support.bookmyorder.online@gmail.com' || cleanEmail === 'admin@bookmyorder.online';
+    const isEnvEmail = Boolean(envAdminEmail && cleanEmail === envAdminEmail);
 
     // Find user with role === 'admin' OR matching email
     let admin = await User.findOne({
@@ -46,15 +39,15 @@ export const adminLogin = async (req, res) => {
       ],
     });
 
-    // Fallback: create admin user in DB if email matches env admin
-    if (!admin && isEnvEmail) {
+    // Bootstrap admin user in DB if matching ADMIN_EMAIL & ADMIN_PASSWORD
+    if (!admin && isEnvEmail && envAdminPassword && cleanPassword === envAdminPassword) {
       admin = await User.create({
         email: cleanEmail,
         phone: '9999999999',
         name: 'Super Admin',
         role: 'admin',
         city: 'Bhopal',
-        password: cleanPassword || envAdminPassword,
+        password: envAdminPassword,
         isVerified: true,
         isEmailVerified: true,
       });
@@ -69,25 +62,18 @@ export const adminLogin = async (req, res) => {
       }
     }
 
-    // Verify Password against environment variable, DB password, or fallback defaults
-    const validPasswords = [
-      envAdminPassword,
-      'admin.bookmyorder@123',
-      'admin123',
-      'admin@123',
-    ];
-    if (admin.password) {
-      validPasswords.push(admin.password);
-    }
+    const validPasswords = [];
+    if (envAdminPassword && isEnvEmail) validPasswords.push(envAdminPassword);
+    if (admin.password) validPasswords.push(admin.password);
 
-    const isPasswordValid = validPasswords.includes(cleanPassword);
-    if (!isPasswordValid) {
+    if (validPasswords.length === 0 || !validPasswords.includes(cleanPassword)) {
       return res.status(401).json({ message: 'Invalid Admin Password. Please check credentials.' });
     }
 
-    // Update admin password in DB to the valid entered password
-    admin.password = cleanPassword;
-    await admin.save();
+    if (!admin.password) {
+      admin.password = cleanPassword;
+      await admin.save();
+    }
 
     const token = generateToken(admin._id);
 

@@ -18,6 +18,12 @@ class EmailService {
       try {
         this.transporter = nodemailer.createTransport({
           service: 'gmail',
+          pool: true,
+          maxConnections: 5,
+          maxMessages: 100,
+          connectionTimeout: 10000,
+          greetingTimeout: 10000,
+          socketTimeout: 12000,
           auth: { user, pass },
         });
         console.log(`[EmailService] Configured live Gmail SMTP transporter for: ${user}`);
@@ -52,7 +58,25 @@ class EmailService {
         console.log(`[EmailService] Real email successfully delivered to ${to}: ${info.messageId}`);
         return { success: true, messageId: info.messageId, simulated: false };
       } catch (err) {
-        console.error(`[EmailService] SMTP delivery error to ${to}: ${err.message}.`);
+        console.warn(`[EmailService] Pooled SMTP error for ${to}: ${err.message}. Retrying fresh connection...`);
+        try {
+          if (typeof this.transporter.close === 'function') this.transporter.close();
+          this.transporter = null;
+          this.initTransporter();
+          if (this.transporter) {
+            const retryInfo = await this.transporter.sendMail({
+              from,
+              to,
+              subject,
+              text: text || subject,
+              html,
+            });
+            console.log(`[EmailService] Retry email delivered to ${to}: ${retryInfo.messageId}`);
+            return { success: true, messageId: retryInfo.messageId, simulated: false };
+          }
+        } catch (retryErr) {
+          console.error(`[EmailService] SMTP delivery error to ${to}: ${retryErr.message}.`);
+        }
       }
     }
 

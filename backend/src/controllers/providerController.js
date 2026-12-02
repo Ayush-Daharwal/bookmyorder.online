@@ -8,7 +8,7 @@ import { Staff } from '../models/Staff.js';
 import { StaffAttendance } from '../models/StaffAttendance.js';
 import { StaffPayroll } from '../models/StaffPayroll.js';
 import emailService from '../services/emailService.js';
-import jwt from 'jsonwebtoken';
+import { generateToken } from '../utils/jwt.js';
 import cacheService from '../utils/cacheService.js';
 
 // @desc    Submit Restaurant Registration Application (Public/Partner)
@@ -593,7 +593,7 @@ export const partnerLogin = async (req, res) => {
     }
 
     const restaurant = await Restaurant.findOne({ ownerId: user._id });
-    const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET || 'secret_key_123', { expiresIn: '30d' });
+    const token = generateToken(user._id);
 
     res.json({
       success: true,

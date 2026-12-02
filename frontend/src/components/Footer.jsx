@@ -2,7 +2,13 @@ import React, { useState } from 'react';
 import { ShieldCheck, Heart, ArrowUpRight, Mail, Headphones } from 'lucide-react';
 import PolicyModal from './PolicyModal';
 
-export default function Footer({ onOpenAdminLogin, isHomePage = false, user = null }) {
+export default function Footer({
+  onOpenAdminLogin,
+  onOpenCookieSettings,
+  onOpenLegalPage,
+  isHomePage = false,
+  user = null,
+}) {
   const [policyModal, setPolicyModal] = useState({ isOpen: false, tab: 'terms' });
   return (
     <footer className="bg-forest-900 text-sand-100 pt-16 pb-12 border-t border-forest-800">
@@ -85,21 +91,37 @@ export default function Footer({ onOpenAdminLogin, isHomePage = false, user = nu
               Support: <span className="text-emerald-400 font-semibold">Priority 24/7 Bhopal Desk</span>
             </p>
           </div>
-          <div className="flex items-center gap-6">
+          <div className="flex flex-wrap items-center justify-center gap-4 sm:gap-6">
             <button
               type="button"
-              onClick={() => setPolicyModal({ isOpen: true, tab: 'privacy' })}
+              onClick={() => (onOpenLegalPage ? onOpenLegalPage('privacy') : setPolicyModal({ isOpen: true, tab: 'privacy' }))}
               className="text-sand-200 hover:text-white transition-colors cursor-pointer"
             >
               Privacy Policy
             </button>
             <button
               type="button"
-              onClick={() => setPolicyModal({ isOpen: true, tab: 'terms' })}
+              onClick={() => (onOpenLegalPage ? onOpenLegalPage('terms') : setPolicyModal({ isOpen: true, tab: 'terms' }))}
               className="text-sand-200 hover:text-white transition-colors cursor-pointer"
             >
-              Terms of Service
+              Terms &amp; Conditions
             </button>
+            <button
+              type="button"
+              onClick={() => (onOpenLegalPage ? onOpenLegalPage('cookies') : setPolicyModal({ isOpen: true, tab: 'cookies' }))}
+              className="text-sand-200 hover:text-white transition-colors cursor-pointer"
+            >
+              Cookie Policy
+            </button>
+            {user && onOpenCookieSettings && (
+              <button
+                type="button"
+                onClick={onOpenCookieSettings}
+                className="text-emerald-300 hover:text-emerald-200 font-semibold transition-colors cursor-pointer"
+              >
+                Cookie Settings
+              </button>
+            )}
             <span className="text-sand-300">FSSAI Compliance</span>
           </div>
         </div>
@@ -111,6 +133,7 @@ export default function Footer({ onOpenAdminLogin, isHomePage = false, user = nu
         isOpen={policyModal.isOpen}
         initialTab={policyModal.tab}
         onClose={() => setPolicyModal({ isOpen: false, tab: 'terms' })}
+        onOpenFullPage={onOpenLegalPage}
       />
     </footer>
   );

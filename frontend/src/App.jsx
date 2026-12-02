@@ -9,16 +9,29 @@ import CustomerProfilePage from './pages/CustomerProfilePage';
 import AdminLoginPage from './pages/AdminLoginPage';
 import AdminDashboardPage from './pages/AdminDashboardPage';
 import RestaurantsPage from './pages/RestaurantsPage';
+import LegalDocumentPage from './pages/LegalDocumentPage';
 import AiFoodAssistant from './components/AiFoodAssistant';
-import { getMeApi, getRestaurantsApi } from './services/api';
+import CookieBanner from './components/CookieBanner';
+import { getMeApi, getRestaurantsApi, wakeUpBackendApi } from './services/api';
 import { getNearestFutureSlot, isPastDateTime } from './utils/dateUtils';
 import { Store, Utensils, MapPin, Clock, Search, ShieldCheck, Calendar, Users, Heart, ShoppingBag, Tag, ChevronRight } from 'lucide-react';
+
+const getInitialTabFromPath = () => {
+  if (typeof window === 'undefined') return 'home';
+  const p = window.location.pathname.toLowerCase();
+  if (p === '/privacy' || p === '/privacy-policy') return 'privacy';
+  if (p === '/terms' || p === '/terms-and-conditions') return 'terms';
+  if (p === '/cookies' || p === '/cookie-policy') return 'cookies';
+  return 'home';
+};
 
 export default function App() {
   const [user, setUser] = useState(null);
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [isPastTimeModalOpen, setIsPastTimeModalOpen] = useState(false);
-  const [currentTab, setCurrentTab] = useState('home'); // 'home', 'detail', 'provider', 'profile', 'admin'
+  const [cookieSettingsOpen, setCookieSettingsOpen] = useState(false);
+  const [justLoggedIn, setJustLoggedIn] = useState(false);
+  const [currentTab, setCurrentTab] = useState(getInitialTabFromPath); // 'home', 'detail', 'provider', 'profile', 'admin', 'privacy', 'terms', 'cookies'
   const [profileSubTab, setProfileSubTab] = useState('profile'); // 'profile' or 'bookings'
   const [selectedRestaurantId, setSelectedRestaurantId] = useState(null);
 
@@ -52,6 +65,7 @@ export default function App() {
   };
 
   useEffect(() => {
+    wakeUpBackendApi();
     checkUser();
     fetchRestaurants();
   }, [selectedTier]);
@@ -61,15 +75,18 @@ export default function App() {
     window.scrollTo(0, 0);
   }, [currentTab, profileSubTab, selectedRestaurantId]);
 
+  // Keep browser URL synced with legal routes & support back/forward buttons
+  useEffect(() => {
+    const onPopState = () => {
+      setCurrentTab(getInitialTabFromPath());
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
   useEffect(() => {
     if (user && (user.role === 'customer' || user.role === 'user') && currentTab === 'provider') {
       setCurrentTab('home');
-    }
-    if (user && user.role === 'provider' && (currentTab === 'home' || currentTab === 'restaurants')) {
-      setCurrentTab('provider');
-    }
-    if (user && user.role === 'admin' && (currentTab === 'home' || currentTab === 'restaurants')) {
-      setCurrentTab('admin');
     }
   }, [user, currentTab]);
 
@@ -106,15 +123,26 @@ export default function App() {
     }
   };
 
+  const navigateToTab = (tab) => {
+    setCurrentTab(tab);
+    const legalPaths = { privacy: '/privacy', terms: '/terms', cookies: '/cookies' };
+    const nextPath = legalPaths[tab] || '/';
+    if (window.location.pathname !== nextPath) {
+      window.history.pushState({}, '', nextPath);
+    }
+  };
+
   const handleLogout = () => {
     localStorage.removeItem('bmo_token');
     setUser(null);
-    setCurrentTab('home');
+    setJustLoggedIn(false);
+    setSelectedRestaurantId(null);
+    navigateToTab('home');
   };
 
   const handleOpenDetail = (id) => {
     setSelectedRestaurantId(id);
-    setCurrentTab('detail');
+    navigateToTab('detail');
   };
 
   return (
@@ -126,10 +154,10 @@ export default function App() {
         onOpenAuth={() => setIsAuthOpen(true)}
         onLogout={handleLogout}
         currentTab={currentTab}
-        setCurrentTab={setCurrentTab}
+        setCurrentTab={navigateToTab}
         profileSubTab={profileSubTab}
         onNavigate={(tab, subTab) => {
-          setCurrentTab(tab);
+          navigateToTab(tab);
           if (subTab) setProfileSubTab(subTab);
         }}
       />
@@ -569,25 +597,51 @@ export default function App() {
           )
         )}
 
+        {(currentTab === 'privacy' || currentTab === 'terms' || currentTab === 'cookies') && (
+          <LegalDocumentPage
+            docKey={currentTab}
+            onNavigateDoc={(docKey) => navigateToTab(docKey)}
+            onBackHome={() => navigateToTab('home')}
+          />
+        )}
+
       </main>
 
       {/* Floating Shushi AI Assistant Widget */}
       <AiFoodAssistant restaurantId={selectedRestaurantId} onOpenDetail={handleOpenDetail} />
 
+      {/* Bottom Cookie Consent Banner (Prompted & stored only on user login when no choice is saved) */}
+      <CookieBanner
+        user={user}
+        shouldPrompt={justLoggedIn}
+        onPromptHandled={() => setJustLoggedIn(false)}
+        forceOpen={cookieSettingsOpen}
+        onCloseForceOpen={() => setCookieSettingsOpen(false)}
+        onOpenFullPolicy={(docKey) => navigateToTab(docKey)}
+      />
+
       {/* Footer */}
       <Footer
-        onOpenAdminLogin={() => setCurrentTab('admin')}
+        onOpenAdminLogin={() => navigateToTab('admin')}
+        onOpenCookieSettings={() => setCookieSettingsOpen(true)}
+        onOpenLegalPage={(docKey) => navigateToTab(docKey)}
         isHomePage={currentTab === 'home'}
         user={user}
       />
 
-      {/* Auth Modal */}
+      {/* Auth Modal - Always redirects to Home page by default after login */}
       <AuthModal
         isOpen={isAuthOpen}
         onClose={() => setIsAuthOpen(false)}
+        onOpenLegalPage={(docKey) => navigateToTab(docKey)}
         onAuthSuccess={(u) => {
           setUser(u);
+          setJustLoggedIn(true);
+          setSelectedRestaurantId(null);
+          setProfileSubTab('profile');
+          navigateToTab('home');
           fetchRestaurants();
+          window.scrollTo(0, 0);
         }}
       />
 
