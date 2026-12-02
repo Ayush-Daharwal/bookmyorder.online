@@ -9,5 +9,6 @@ env
 backend/testing/
 testing/
 node_modules/
+.wrangler/
 .DS_Store
 Thumbs.db

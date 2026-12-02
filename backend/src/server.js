@@ -56,7 +56,7 @@ app.use(
         /^https?:\/\/localhost(:\d+)?$/i.test(cleanOrigin) ||
         /^https?:\/\/127\.0\.0\.1(:\d+)?$/i.test(cleanOrigin) ||
         /^https:\/\/([a-z0-9-]+\.)?bookmyorder\.online$/i.test(cleanOrigin) ||
-        /^https:\/\/[a-z0-9-]+\.(pages\.dev|vercel\.app|netlify\.app|onrender\.com)$/i.test(cleanOrigin)
+        /^https:\/\/([a-z0-9-]+\.)+(pages\.dev|workers\.dev|vercel\.app|netlify\.app|onrender\.com|koyeb\.app|railway\.app)$/i.test(cleanOrigin)
       ) {
         return callback(null, true);
       }
