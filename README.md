@@ -4,6 +4,12 @@
 
 bookmyorder.online is a full-stack restaurant discovery and dining operations platform. Customers can find restaurants, check availability, reserve a table or plan a food pre-order, and manage bookings. Restaurant partners get tools for day-to-day service, while platform administrators can oversee partners, customers, and platform activity.
 
+## Live deployment
+
+- **Live demo:** [bookmyorder-online.bmo-india.workers.dev](https://bookmyorder-online.bmo-india.workers.dev/)
+- **Backend API:** [bookmyorder-bvz9.onrender.com](https://bookmyorder-bvz9.onrender.com/)
+- **API health check:** [bookmyorder-bvz9.onrender.com/health](https://bookmyorder-bvz9.onrender.com/health)
+
 ## What the platform includes
 
 ### For diners
@@ -233,6 +239,7 @@ The frontend package provides lint and production-build checks. Run `npm run lin
 
 ## Deployment notes
 
+- The live frontend is deployed at [bookmyorder-online.bmo-india.workers.dev](https://bookmyorder-online.bmo-india.workers.dev/) and the backend API at [bookmyorder-bvz9.onrender.com](https://bookmyorder-bvz9.onrender.com/).
 - Build the frontend with `npm run build` in `frontend/`; the generated static assets are written to `frontend/dist/`.
 - `frontend/wrangler.jsonc` configures the `dist` directory as Cloudflare Workers static assets with single-page application routing.
 - Run the backend as a separate Node.js service and configure its production environment variables in the hosting platform.
