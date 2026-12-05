@@ -87,4 +87,8 @@ const tableBookingSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+tableBookingSchema.index({ restaurantId: 1, bookingDate: 1, status: 1 });
+tableBookingSchema.index({ bookingDate: 1, timeSlot: 1, status: 1 });
+tableBookingSchema.index({ userId: 1, createdAt: -1 });
+
 export const TableBooking = mongoose.model('TableBooking', tableBookingSchema);

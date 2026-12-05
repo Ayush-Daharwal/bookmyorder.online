@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useGoogleLogin } from '@react-oauth/google';
 import { X, Smartphone, ShieldCheck, Mail, Lock, ArrowRight, CheckCircle2 } from 'lucide-react';
 import {
+  getAuthConfigApi,
   requestOtpApi,
   verifyOtpApi,
   requestEmailLoginOtpApi,
@@ -12,7 +13,7 @@ import {
 } from '../services/api';
 import PolicyModal from './PolicyModal';
 
-export default function AuthModal({ isOpen, onClose, onAuthSuccess, onOpenLegalPage = null }) {
+export default function AuthModal({ isOpen, onClose, onAuthSuccess, onOpenLegalPage = null, googleClientId = '' }) {
   // Top-level mode: 'login' | 'forgot_password'
   const [authMode, setAuthMode] = useState('login');
   // In 'login' mode, dual options: 'email' (left) or 'phone' (right)
@@ -59,6 +60,15 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, onOpenLegalP
   const [forgotOtp, setForgotOtp] = useState('');
   const [newPassword, setNewPassword] = useState('');
 
+  const [resolvedGoogleClientId, setResolvedGoogleClientId] = useState(
+    (googleClientId || import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim()
+  );
+
+  useEffect(() => {
+    const nextId = (googleClientId || import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim();
+    if (nextId) setResolvedGoogleClientId(nextId);
+  }, [googleClientId]);
+
   // Real Google OAuth Popup Flow (Implicit Access Token verified server-side; no Client Secret needed)
   const triggerGooglePopup = useGoogleLogin({
     scope: 'openid email profile',
@@ -87,13 +97,31 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, onOpenLegalP
         'Google sign-in popup was closed or blocked. Please allow popups and try again.'
       );
     },
+    onNonOAuthError: () => {
+      setLoading(false);
+      setError('Google sign-in popup could not open. Please allow popups for this site and try again.');
+    },
   });
 
-  const handleGoogleOAuthClick = () => {
+  const handleGoogleOAuthClick = async () => {
     setError('');
     setInfo('');
-    if (!import.meta.env.VITE_GOOGLE_CLIENT_ID) {
-      setError('Google OAuth Client ID is missing in frontend/.env (VITE_GOOGLE_CLIENT_ID).');
+    if (!resolvedGoogleClientId) {
+      try {
+        setLoading(true);
+        const res = await getAuthConfigApi();
+        const remoteId = (res.data?.googleClientId || '').trim();
+        if (remoteId) {
+          setResolvedGoogleClientId(remoteId);
+          setError('Google Sign-In config loaded — please click "Continue with Google" again.');
+          return;
+        }
+      } catch {
+        // Handled below
+      } finally {
+        setLoading(false);
+      }
+      setError('Google Sign-In is not configured on this deployment. Please sign in with Email OTP or configure VITE_GOOGLE_CLIENT_ID / GOOGLE_CLIENT_ID.');
       return;
     }
     triggerGooglePopup();
@@ -203,7 +231,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, onOpenLegalP
     setLoading(true);
     try {
       const res = await forgotPasswordApi({ identifier: forgotIdentifier });
-      setInfo(res.data.message || `Password reset OTP dispatched! (Code: ${res.data.simulatedOtp || '123456'})`);
+      setInfo(res.data.message || 'Password reset OTP sent! Please check your email inbox.');
       setForgotStep(2);
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to find registered account');
@@ -473,11 +501,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, onOpenLegalP
                   <ArrowRight className="w-4 h-4" />
                 </button>
 
-                <div className="pt-1 flex items-center justify-between text-[11px] text-slate-500">
-                  <span className="bg-sand-100 px-2.5 py-0.5 rounded-full">
-                    Test Code: <strong>123456</strong>
-                  </span>
-
+                <div className="pt-1 flex items-center justify-end text-[11px] text-slate-500">
                   <button
                     type="button"
                     onClick={() => {
@@ -512,7 +536,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, onOpenLegalP
                   value={emailOtp}
                   onChange={(e) => setEmailOtp(e.target.value)}
                   className="w-full text-center tracking-widest text-2xl font-extrabold py-3 rounded-2xl border border-sand-200 focus:outline-none focus:border-terracotta-500 bg-sand-50"
-                  placeholder="123456"
+                  placeholder="Enter 6-digit code"
                 />
               </div>
 

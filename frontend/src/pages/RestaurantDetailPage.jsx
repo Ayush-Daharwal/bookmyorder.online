@@ -692,6 +692,8 @@ export default function RestaurantDetailPage({
                     <img
                       src={restaurant.photos?.[2] || 'https://images.unsplash.com/photo-1550966871-3ed3cdb5ed0c?auto=format&fit=crop&q=80&w=800'}
                       alt="Main Dining Table Hall"
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-cover"
                     />
                     <span className="absolute top-2 left-2 bg-slate-950/80 backdrop-blur-md text-amber-400 text-[10px] font-black px-2.5 py-1 rounded-full border border-amber-400/30">
@@ -715,6 +717,8 @@ export default function RestaurantDetailPage({
                     <img
                       src="https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&q=80&w=800"
                       alt="Particular 4-Seater Table"
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-cover"
                     />
                     <span className="absolute top-2 left-2 bg-slate-950/80 backdrop-blur-md text-amber-400 text-[10px] font-black px-2.5 py-1 rounded-full border border-amber-400/30">
@@ -738,6 +742,8 @@ export default function RestaurantDetailPage({
                     <img
                       src="https://images.unsplash.com/photo-1578474846511-04ba529f0b88?auto=format&fit=crop&q=80&w=800"
                       alt="Window & Outdoor Table"
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-cover"
                     />
                     <span className="absolute top-2 left-2 bg-slate-950/80 backdrop-blur-md text-amber-400 text-[10px] font-black px-2.5 py-1 rounded-full border border-amber-400/30">
@@ -899,7 +905,7 @@ export default function RestaurantDetailPage({
                     {filtered.map((item) => (
                       <div key={item._id} className="bg-white rounded-3xl p-4 shadow-sm border border-sand-200 flex flex-col justify-between space-y-3 hover:shadow-md transition-shadow">
                         <div className="flex gap-3">
-                          <img src={item.image} alt={item.name} className="w-20 h-20 rounded-2xl object-cover shrink-0" />
+                          <img src={item.image} alt={item.name} loading="lazy" decoding="async" className="w-20 h-20 rounded-2xl object-cover shrink-0" />
                           <div className="space-y-1 flex-1">
                             <div className="flex items-start justify-between gap-1.5">
                               <div className="flex items-center gap-1.5">

@@ -70,5 +70,7 @@ const menuItemSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+menuItemSchema.index({ restaurantId: 1, isAvailable: 1 });
+
 export const MenuItem = mongoose.model('MenuItem', menuItemSchema);
 export default MenuItem;

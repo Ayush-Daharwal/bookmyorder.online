@@ -1,5 +1,6 @@
 import express from 'express';
 import {
+  getAuthConfig,
   requestOtp,
   verifyOtp,
   requestEmailLoginOtp,
@@ -17,6 +18,7 @@ import { protect } from '../middleware/authMiddleware.js';
 
 const router = express.Router();
 
+router.get('/config', getAuthConfig);
 router.post('/request-otp', requestOtp);
 router.post('/verify-otp', verifyOtp);
 router.post('/request-email-login-otp', requestEmailLoginOtp);

@@ -61,4 +61,8 @@ const foodOrderSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+foodOrderSchema.index({ userId: 1, createdAt: -1 });
+foodOrderSchema.index({ restaurantId: 1, createdAt: -1 });
+foodOrderSchema.index({ cashfreeOrderId: 1 });
+
 export const FoodOrder = mongoose.model('FoodOrder', foodOrderSchema);

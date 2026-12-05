@@ -61,7 +61,7 @@ export const createCashfreeOrder = async (req, res) => {
         customer_id: req.user._id.toString(),
         customer_name: req.user.name || 'Diner',
         customer_email: req.user.email || 'customer@bookmyorder.online',
-        customer_phone: req.user.phone.length === 10 ? req.user.phone : '9876543210',
+        customer_phone: req.user.phone && req.user.phone.length === 10 ? req.user.phone : '9876543210',
       },
       order_meta: {
         return_url: `${(process.env.FRONTEND_URL || req.headers.origin || 'http://localhost:5180').replace(/\/+$/, '')}?cf_order_id={order_id}`,
@@ -155,12 +155,16 @@ export const verifyCashfreePayment = async (req, res) => {
 // @route   POST /api/payments/webhook
 export const cashfreeWebhook = async (req, res) => {
   try {
+    const { secretKey: CASHFREE_SECRET_KEY } = getCashfreeConfig();
     const signature = req.headers['x-webhook-signature'];
     const timestamp = req.headers['x-webhook-timestamp'];
     const rawBody = JSON.stringify(req.body);
 
     // Verify HMAC SHA256 Signature
     if (signature && timestamp) {
+      if (!CASHFREE_SECRET_KEY) {
+        return res.status(500).send('Payment webhook secret not configured');
+      }
       const dataToSign = timestamp + rawBody;
       const expectedSignature = crypto
         .createHmac('sha256', CASHFREE_SECRET_KEY)

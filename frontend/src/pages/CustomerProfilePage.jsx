@@ -267,8 +267,8 @@ export default function CustomerProfilePage({ user, onOpenAuth, onLogout, onUser
     try {
       const res = await requestEmailOtpApi(emailInput);
       setEmailOtpStep('otp_sent');
-      setSimulatedEmailOtp(res.data.simulatedOtp || '');
-      setOtpMessage(res.data.message || 'OTP sent successfully!');
+      setSimulatedEmailOtp('');
+      setOtpMessage(res.data.message || 'Verification code sent to your email! Please check your inbox.');
     } catch (err) {
       alert(err.response?.data?.message || 'Failed to send Email OTP');
     } finally {
@@ -494,7 +494,7 @@ export default function CustomerProfilePage({ user, onOpenAuth, onLogout, onUser
 
               {otpMessage && (
                 <p className="text-[11px] font-bold text-emerald-700 bg-emerald-50 p-2.5 rounded-xl border border-emerald-200">
-                  {otpMessage} {simulatedEmailOtp && <span>(Test OTP Code: <strong className="text-slate-900 font-extrabold">{simulatedEmailOtp}</strong> or use <strong>123456</strong>)</span>}
+                  {otpMessage}
                 </p>
               )}
 
@@ -503,7 +503,7 @@ export default function CustomerProfilePage({ user, onOpenAuth, onLogout, onUser
                   <input
                     type="text"
                     maxLength={6}
-                    placeholder="Enter 6-digit Email OTP (e.g. 123456)"
+                    placeholder="Enter 6-digit Email OTP"
                     value={emailOtpCode}
                     onChange={(e) => setEmailOtpCode(e.target.value)}
                     className="w-56 p-2.5 rounded-xl border border-sand-300 bg-white font-extrabold text-slate-900 tracking-widest text-center text-sm"

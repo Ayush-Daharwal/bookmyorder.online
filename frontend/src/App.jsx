@@ -1,20 +1,28 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
-import AuthModal from './components/AuthModal';
 import PastTimeModal from './components/PastTimeModal';
-import ProviderPortal from './pages/ProviderPortal';
-import RestaurantDetailPage from './pages/RestaurantDetailPage';
-import CustomerProfilePage from './pages/CustomerProfilePage';
-import AdminLoginPage from './pages/AdminLoginPage';
-import AdminDashboardPage from './pages/AdminDashboardPage';
-import RestaurantsPage from './pages/RestaurantsPage';
-import LegalDocumentPage from './pages/LegalDocumentPage';
-import AiFoodAssistant from './components/AiFoodAssistant';
 import CookieBanner from './components/CookieBanner';
-import { getMeApi, getRestaurantsApi, wakeUpBackendApi } from './services/api';
+import { getMeApi, getRestaurantsApi } from './services/api';
 import { getNearestFutureSlot, isPastDateTime } from './utils/dateUtils';
-import { Store, Utensils, MapPin, Clock, Search, ShieldCheck, Calendar, Users, Heart, ShoppingBag, Tag, ChevronRight } from 'lucide-react';
+import { Utensils, MapPin, Clock, ShieldCheck, Calendar, Users, Heart, ShoppingBag, Tag, ChevronRight, Sparkles } from 'lucide-react';
+
+const AuthModal = lazy(() => import('./components/AuthModal'));
+const AiFoodAssistant = lazy(() => import('./components/AiFoodAssistant'));
+const ProviderPortal = lazy(() => import('./pages/ProviderPortal'));
+const RestaurantDetailPage = lazy(() => import('./pages/RestaurantDetailPage'));
+const CustomerProfilePage = lazy(() => import('./pages/CustomerProfilePage'));
+const AdminLoginPage = lazy(() => import('./pages/AdminLoginPage'));
+const AdminDashboardPage = lazy(() => import('./pages/AdminDashboardPage'));
+const RestaurantsPage = lazy(() => import('./pages/RestaurantsPage'));
+const LegalDocumentPage = lazy(() => import('./pages/LegalDocumentPage'));
+
+const PageLoader = () => (
+  <div className="max-w-7xl mx-auto px-4 py-20 text-center text-slate-500">
+    <div className="animate-spin rounded-full h-8 w-8 border-2 border-[#14382B] border-t-transparent mx-auto mb-3" />
+    <p className="text-xs font-semibold">Loading view...</p>
+  </div>
+);
 
 const getInitialTabFromPath = () => {
   if (typeof window === 'undefined') return 'home';
@@ -25,7 +33,7 @@ const getInitialTabFromPath = () => {
   return 'home';
 };
 
-export default function App() {
+export default function App({ googleClientId = '' }) {
   const [user, setUser] = useState(null);
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [isPastTimeModalOpen, setIsPastTimeModalOpen] = useState(false);
@@ -36,6 +44,8 @@ export default function App() {
   const [selectedRestaurantId, setSelectedRestaurantId] = useState(null);
 
   const [restaurants, setRestaurants] = useState([]);
+  const [restaurantsLoading, setRestaurantsLoading] = useState(true);
+  const [slowBackendNotice, setSlowBackendNotice] = useState(false);
   const [selectedHeroRestaurant, setSelectedHeroRestaurant] = useState('');
   const [search, setSearch] = useState('');
   const [selectedTier, setSelectedTier] = useState('all');
@@ -65,10 +75,21 @@ export default function App() {
   };
 
   useEffect(() => {
-    wakeUpBackendApi();
     checkUser();
+  }, []);
+
+  useEffect(() => {
     fetchRestaurants();
   }, [selectedTier]);
+
+  useEffect(() => {
+    if (!restaurantsLoading) {
+      setSlowBackendNotice(false);
+      return;
+    }
+    const timer = setTimeout(() => setSlowBackendNotice(true), 3500);
+    return () => clearTimeout(timer);
+  }, [restaurantsLoading]);
 
   // Scroll to top of window on page navigation or tab change
   useEffect(() => {
@@ -102,6 +123,7 @@ export default function App() {
   };
 
   const fetchRestaurants = async () => {
+    setRestaurantsLoading(true);
     try {
       const params = {};
       const city = location.split(',')[0].trim();
@@ -120,6 +142,8 @@ export default function App() {
       setRestaurants(fetched);
     } catch (err) {
       console.error('Restaurant fetch error:', err);
+    } finally {
+      setRestaurantsLoading(false);
     }
   };
 
@@ -468,7 +492,28 @@ export default function App() {
                 </div>
               </div>
 
-              {restaurants.length > 0 ? (
+              {restaurantsLoading ? (
+                <div className="space-y-4">
+                  {slowBackendNotice && (
+                    <div className="bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold px-4 py-2.5 rounded-2xl flex items-center gap-2">
+                      <span className="inline-block w-2 h-2 rounded-full bg-amber-500 animate-ping shrink-0" />
+                      Waking up dining server on Render… First visit after idle time may take a few seconds.
+                    </div>
+                  )}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+                    {[1, 2, 3, 4].map((n) => (
+                      <div key={n} className="bg-white rounded-3xl overflow-hidden border border-sand-200 animate-pulse">
+                        <div className="h-44 bg-slate-200" />
+                        <div className="p-4 space-y-2.5">
+                          <div className="h-4 bg-slate-200 rounded w-3/4" />
+                          <div className="h-3 bg-slate-100 rounded w-1/2" />
+                          <div className="h-3 bg-slate-100 rounded w-2/3 pt-2" />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : restaurants.length > 0 ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
                   {[...restaurants]
                     .sort((a, b) => {
@@ -487,6 +532,8 @@ export default function App() {
                           <img
                             src={rest.photos?.[0] || 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&q=80&w=800'}
                             alt={rest.name}
+                            loading="lazy"
+                            decoding="async"
                             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                           />
                           
@@ -551,64 +598,68 @@ export default function App() {
           </div>
         )}
 
-        {currentTab === 'restaurants' && (
-          <RestaurantsPage
-            onOpenDetail={handleOpenDetail}
-            initialCity={location ? location.split(',')[0].trim() : 'Bhopal'}
-            initialSearchMode={searchMode}
-            initialDate={searchDate}
-            initialTime={searchTime}
-            initialGuests={searchGuests}
-          />
-        )}
+        <Suspense fallback={<PageLoader />}>
+          {currentTab === 'restaurants' && (
+            <RestaurantsPage
+              onOpenDetail={handleOpenDetail}
+              initialCity={location ? location.split(',')[0].trim() : 'Bhopal'}
+              initialSearchMode={searchMode}
+              initialDate={searchDate}
+              initialTime={searchTime}
+              initialGuests={searchGuests}
+            />
+          )}
 
-        {currentTab === 'detail' && selectedRestaurantId && (
-          <RestaurantDetailPage
-            restaurantId={selectedRestaurantId}
-            onBack={() => setCurrentTab('home')}
-            user={user}
-            onOpenAuth={() => setIsAuthOpen(true)}
-            initialDate={searchDate}
-            initialTime={searchTime}
-            initialGuests={searchGuests}
-          />
-        )}
+          {currentTab === 'detail' && selectedRestaurantId && (
+            <RestaurantDetailPage
+              restaurantId={selectedRestaurantId}
+              onBack={() => setCurrentTab('home')}
+              user={user}
+              onOpenAuth={() => setIsAuthOpen(true)}
+              initialDate={searchDate}
+              initialTime={searchTime}
+              initialGuests={searchGuests}
+            />
+          )}
 
-        {currentTab === 'provider' && (
-          <ProviderPortal user={user} onOpenAuth={() => setIsAuthOpen(true)} />
-        )}
+          {currentTab === 'provider' && (
+            <ProviderPortal user={user} onOpenAuth={() => setIsAuthOpen(true)} />
+          )}
 
-        {currentTab === 'profile' && (
-          <CustomerProfilePage
-            user={user}
-            onOpenAuth={() => setIsAuthOpen(true)}
-            onLogout={handleLogout}
-            onUserUpdate={(updatedUser) => setUser(updatedUser)}
-            initialTab={profileSubTab}
-            onSubTabChange={(tab) => setProfileSubTab(tab)}
-          />
-        )}
+          {currentTab === 'profile' && (
+            <CustomerProfilePage
+              user={user}
+              onOpenAuth={() => setIsAuthOpen(true)}
+              onLogout={handleLogout}
+              onUserUpdate={(updatedUser) => setUser(updatedUser)}
+              initialTab={profileSubTab}
+              onSubTabChange={(tab) => setProfileSubTab(tab)}
+            />
+          )}
 
-        {currentTab === 'admin' && (
-          user && user.role === 'admin' ? (
-            <AdminDashboardPage adminUser={user} onLogout={handleLogout} />
-          ) : (
-            <AdminLoginPage onLoginSuccess={(u) => setUser(u)} />
-          )
-        )}
+          {currentTab === 'admin' && (
+            user && user.role === 'admin' ? (
+              <AdminDashboardPage adminUser={user} onLogout={handleLogout} />
+            ) : (
+              <AdminLoginPage onLoginSuccess={(u) => setUser(u)} />
+            )
+          )}
 
-        {(currentTab === 'privacy' || currentTab === 'terms' || currentTab === 'cookies') && (
-          <LegalDocumentPage
-            docKey={currentTab}
-            onNavigateDoc={(docKey) => navigateToTab(docKey)}
-            onBackHome={() => navigateToTab('home')}
-          />
-        )}
+          {(currentTab === 'privacy' || currentTab === 'terms' || currentTab === 'cookies') && (
+            <LegalDocumentPage
+              docKey={currentTab}
+              onNavigateDoc={(docKey) => navigateToTab(docKey)}
+              onBackHome={() => navigateToTab('home')}
+            />
+          )}
+        </Suspense>
 
       </main>
 
       {/* Floating Shushi AI Assistant Widget */}
-      <AiFoodAssistant restaurantId={selectedRestaurantId} onOpenDetail={handleOpenDetail} />
+      <Suspense fallback={null}>
+        <AiFoodAssistant restaurantId={selectedRestaurantId} onOpenDetail={handleOpenDetail} />
+      </Suspense>
 
       {/* Bottom Cookie Consent Banner (Prompted & stored only on user login when no choice is saved) */}
       <CookieBanner
@@ -630,20 +681,25 @@ export default function App() {
       />
 
       {/* Auth Modal - Always redirects to Home page by default after login */}
-      <AuthModal
-        isOpen={isAuthOpen}
-        onClose={() => setIsAuthOpen(false)}
-        onOpenLegalPage={(docKey) => navigateToTab(docKey)}
-        onAuthSuccess={(u) => {
-          setUser(u);
-          setJustLoggedIn(true);
-          setSelectedRestaurantId(null);
-          setProfileSubTab('profile');
-          navigateToTab('home');
-          fetchRestaurants();
-          window.scrollTo(0, 0);
-        }}
-      />
+      {isAuthOpen && (
+        <Suspense fallback={null}>
+          <AuthModal
+            isOpen={isAuthOpen}
+            onClose={() => setIsAuthOpen(false)}
+            googleClientId={googleClientId}
+            onOpenLegalPage={(docKey) => navigateToTab(docKey)}
+            onAuthSuccess={(u) => {
+              setUser(u);
+              setJustLoggedIn(true);
+              setSelectedRestaurantId(null);
+              setProfileSubTab('profile');
+              navigateToTab('home');
+              fetchRestaurants();
+              window.scrollTo(0, 0);
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Past Time Modal */}
       <PastTimeModal

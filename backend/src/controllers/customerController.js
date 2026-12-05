@@ -6,6 +6,30 @@ import { Review } from '../models/Review.js';
 import cacheService from '../utils/cacheService.js';
 import { calculateHaversineDistanceKm, estimateDriveMinutes, resolveBhopalCoordinates } from '../utils/geoUtils.js';
 
+const getPublicApiOrigin = (req) => {
+  const configured = (process.env.BACKEND_URL || '').trim().replace(/\/+$/, '');
+  if (configured) return configured;
+  const host = req.get('host');
+  return host ? `${req.protocol}://${host}` : '';
+};
+
+const sendImageSource = (req, res, source, fallbackUrl) => {
+  if (typeof source === 'string' && source.startsWith('data:')) {
+    const match = source.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+    if (match) {
+      const mimeType = match[1];
+      const buffer = Buffer.from(match[2], 'base64');
+      res.set('Content-Type', mimeType);
+      res.set('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
+      return res.send(buffer);
+    }
+  }
+  if (typeof source === 'string' && /^https?:\/\//i.test(source)) {
+    return res.redirect(302, source);
+  }
+  return res.redirect(302, fallbackUrl);
+};
+
 // Helper to convert time string e.g. "07:30 PM" to minutes from 00:00
 export function timeSlotToMinutes(slotStr) {
   if (!slotStr) return 0;
@@ -282,9 +306,11 @@ export const getRestaurantAvailableSlots = async (req, res) => {
 // @route   GET /api/customer/restaurants
 export const getRestaurants = async (req, res) => {
   try {
-    const cacheKey = `restaurants:${JSON.stringify(req.query)}`;
+    const apiOrigin = getPublicApiOrigin(req);
+    const cacheKey = `restaurants:${apiOrigin}:${JSON.stringify(req.query)}`;
     const cachedData = cacheService.get(cacheKey);
     if (cachedData) {
+      res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=60');
       return res.json(cachedData);
     }
 
@@ -348,15 +374,19 @@ export const getRestaurants = async (req, res) => {
         restaurantBookingCount[rId] = (restaurantBookingCount[rId] || 0) + 1;
       });
 
+      const bookedRestIds = Object.keys(restaurantBookingCount);
+      const bookedRestaurants = bookedRestIds.length > 0
+        ? await Restaurant.find({ _id: { $in: bookedRestIds } }).select('seatingCapacity tier').lean()
+        : [];
+      const restMap = new Map(bookedRestaurants.map((r) => [r._id.toString(), r]));
+
       const fullyBookedIds = [];
       for (const [rId, count] of Object.entries(restaurantBookingCount)) {
-        const rest = await Restaurant.findById(rId).lean();
+        const rest = restMap.get(rId);
         if (rest) {
           const cap = rest.seatingCapacity?.totalTables || 15;
           const isLux = rest.tier === 'premium';
-          if (isLux && count > 0) {
-            fullyBookedIds.push(rId);
-          } else if (count >= cap) {
+          if ((isLux && count > 0) || count >= cap) {
             fullyBookedIds.push(rId);
           }
         }
@@ -394,10 +424,10 @@ export const getRestaurants = async (req, res) => {
       sortOptions = { isPromoted: -1, rating: -1, discountPercent: -1 };
     }
 
-    // High performance projection & 2-photo slice drops MBs of base64 transfer down to lightweight JSON
+    // High performance projection & 1-photo slice keeps list payloads fast & lightweight
     const restaurants = await Restaurant.find(query)
       .select('name tagline description tier city address location cuisine photos logo seatingCapacity avgCostForTwo rating ratingCount discountPercent isPromoted isPureVeg modesSupported tablePricing isOnboarded')
-      .slice('photos', 2)
+      .slice('photos', 1)
       .sort(sortOptions)
       .lean();
 
@@ -420,8 +450,19 @@ export const getRestaurants = async (req, res) => {
         driveMinutes = estimateDriveMinutes(distance);
       }
 
+      const optimizedPhotos = (r.photos || []).map((photo, idx) =>
+        typeof photo === 'string' && photo.startsWith('data:')
+          ? `${apiOrigin}/api/customer/restaurants/${r._id}/photo/${idx}`
+          : photo
+      );
+      const optimizedLogo = typeof r.logo === 'string' && r.logo.startsWith('data:')
+        ? `${apiOrigin}/api/customer/restaurants/${r._id}/logo`
+        : r.logo;
+
       return {
         ...r,
+        photos: optimizedPhotos,
+        logo: optimizedLogo,
         location: {
           lat: rLat,
           lng: rLng,
@@ -465,7 +506,7 @@ export const getRestaurants = async (req, res) => {
       restaurants: processedRestaurants,
     };
     cacheService.set(cacheKey, responsePayload, 120);
-
+    res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=60');
     res.json(responsePayload);
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -488,13 +529,64 @@ export const checkRestaurantAvailability = async (req, res) => {
   }
 };
 
+// @desc    Serve Cached Restaurant Photo / Logo / Menu Image (Replaces Heavy Inline Base64)
+// @route   GET /api/customer/restaurants/:id/photo/:index
+export const getRestaurantPhoto = async (req, res) => {
+  try {
+    const idx = Math.max(0, parseInt(req.params.index, 10) || 0);
+    const restaurant = await Restaurant.findById(req.params.id).select('photos').lean();
+    if (!restaurant) return res.status(404).end();
+    const photo = restaurant.photos?.[idx] || restaurant.photos?.[0];
+    return sendImageSource(
+      req,
+      res,
+      photo,
+      'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&q=80&w=800'
+    );
+  } catch {
+    return res.status(404).end();
+  }
+};
+
+export const getRestaurantLogo = async (req, res) => {
+  try {
+    const restaurant = await Restaurant.findById(req.params.id).select('logo').lean();
+    if (!restaurant) return res.status(404).end();
+    return sendImageSource(
+      req,
+      res,
+      restaurant.logo,
+      'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&q=80&w=300'
+    );
+  } catch {
+    return res.status(404).end();
+  }
+};
+
+export const getMenuItemImage = async (req, res) => {
+  try {
+    const item = await MenuItem.findById(req.params.id).select('image').lean();
+    if (!item) return res.status(404).end();
+    return sendImageSource(
+      req,
+      res,
+      item.image,
+      'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&q=80&w=400'
+    );
+  } catch {
+    return res.status(404).end();
+  }
+};
+
 // @desc    Get Single Restaurant Details + Menu + Reviews (Cached & Fast)
 // @route   GET /api/customer/restaurants/:id
 export const getRestaurantById = async (req, res) => {
   try {
-    const cacheKey = `restaurant:${req.params.id}`;
+    const apiOrigin = getPublicApiOrigin(req);
+    const cacheKey = `restaurant:${apiOrigin}:${req.params.id}`;
     const cached = cacheService.get(cacheKey);
     if (cached) {
+      res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=60');
       return res.json(cached);
     }
 
@@ -504,40 +596,64 @@ export const getRestaurantById = async (req, res) => {
     }
 
     const [rawMenuItems, reviews] = await Promise.all([
-      MenuItem.find({ restaurantId: restaurant._id }),
+      MenuItem.find({ restaurantId: restaurant._id }).lean(),
       Review.find({ restaurantId: restaurant._id }).populate('userId', 'name avatar').sort({ createdAt: -1 }).lean()
     ]);
 
-    // Auto-promote any pending midnight price/detail changes
+    // Auto-promote any pending midnight price/detail changes without hydrating all items
     const now = new Date();
-    const menuItems = [];
-    for (let item of rawMenuItems) {
-      if (item.hasPendingChanges && item.pendingChangeEffectiveAt && now >= new Date(item.pendingChangeEffectiveAt)) {
-        if (item.pendingPricing) item.pricing = item.pendingPricing;
-        if (item.pendingName) item.name = item.pendingName;
-        if (item.pendingDescription) item.description = item.pendingDescription;
-        if (item.pendingCategory) item.category = item.pendingCategory;
-        if (item.pendingIsVeg !== undefined) item.isVeg = item.pendingIsVeg;
-        item.hasPendingChanges = false;
-        item.pendingPricing = undefined;
-        item.pendingName = undefined;
-        item.pendingDescription = undefined;
-        item.pendingCategory = undefined;
-        item.pendingIsVeg = undefined;
-        item.pendingChangeEffectiveAt = undefined;
-        await item.save();
+    const dueIds = rawMenuItems
+      .filter((item) => item.hasPendingChanges && item.pendingChangeEffectiveAt && now >= new Date(item.pendingChangeEffectiveAt))
+      .map((item) => item._id);
+
+    if (dueIds.length > 0) {
+      const dueDocs = await MenuItem.find({ _id: { $in: dueIds } });
+      for (const doc of dueDocs) {
+        if (doc.pendingPricing) doc.pricing = doc.pendingPricing;
+        if (doc.pendingName) doc.name = doc.pendingName;
+        if (doc.pendingDescription) doc.description = doc.pendingDescription;
+        if (doc.pendingCategory) doc.category = doc.pendingCategory;
+        if (doc.pendingIsVeg !== undefined) doc.isVeg = doc.pendingIsVeg;
+        doc.hasPendingChanges = false;
+        doc.pendingPricing = undefined;
+        doc.pendingName = undefined;
+        doc.pendingDescription = undefined;
+        doc.pendingCategory = undefined;
+        doc.pendingIsVeg = undefined;
+        doc.pendingChangeEffectiveAt = undefined;
+        await doc.save();
+        const idx = rawMenuItems.findIndex((i) => i._id.toString() === doc._id.toString());
+        if (idx !== -1) rawMenuItems[idx] = doc.toObject();
       }
-      menuItems.push(item.toObject ? item.toObject() : item);
     }
+
+    const optimizedRestaurant = {
+      ...restaurant,
+      photos: (restaurant.photos || []).map((photo, idx) =>
+        typeof photo === 'string' && photo.startsWith('data:')
+          ? `${apiOrigin}/api/customer/restaurants/${restaurant._id}/photo/${idx}`
+          : photo
+      ),
+      logo: typeof restaurant.logo === 'string' && restaurant.logo.startsWith('data:')
+        ? `${apiOrigin}/api/customer/restaurants/${restaurant._id}/logo`
+        : restaurant.logo,
+    };
+
+    const menuItems = rawMenuItems.map((item) => ({
+      ...item,
+      image: typeof item.image === 'string' && item.image.startsWith('data:')
+        ? `${apiOrigin}/api/customer/menu-items/${item._id}/image`
+        : item.image,
+    }));
 
     const payload = {
       success: true,
-      restaurant,
+      restaurant: optimizedRestaurant,
       menuItems,
       reviews,
     };
     cacheService.set(cacheKey, payload, 120);
-
+    res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=60');
     res.json(payload);
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -575,8 +691,11 @@ export const createBooking = async (req, res) => {
       return res.status(400).json({ message: 'Restaurant, mode, date, and time slot are required' });
     }
 
-    const restaurantObj = await Restaurant.findById(restaurantId);
-    const restTier = restaurantObj?.tier || 'premium';
+    const restaurantObj = await Restaurant.findById(restaurantId).lean();
+    if (!restaurantObj) {
+      return res.status(404).json({ message: 'Restaurant not found' });
+    }
+    const restTier = restaurantObj.tier || 'premium';
 
     // Verify availability unless it is canteen preorder
     if (mode !== 'canteen_preorder') {
@@ -598,14 +717,16 @@ export const createBooking = async (req, res) => {
     const computedTablePrice = (mode === 'table_only' || mode === 'table_and_food') ? (tablePrice !== undefined ? tablePrice : 100) : 0;
 
     if (items && items.length > 0) {
-      // Validate that all ordered items are currently in stock
-      for (const item of items) {
-        const dbItem = await MenuItem.findById(item._id || item.menuItemId);
-        if (dbItem && dbItem.isAvailable === false) {
-          return res.status(400).json({
-            message: `Dish "${dbItem.name}" is currently OUT OF STOCK. Please remove it from your selection to proceed.`,
-          });
-        }
+      // Batch-validate that all ordered items are currently in stock
+      const itemIds = items.map((i) => i._id || i.menuItemId).filter(Boolean);
+      const dbItems = itemIds.length > 0
+        ? await MenuItem.find({ _id: { $in: itemIds } }).select('name isAvailable').lean()
+        : [];
+      const outOfStockItem = dbItems.find((dbItem) => dbItem.isAvailable === false);
+      if (outOfStockItem) {
+        return res.status(400).json({
+          message: `Dish "${outOfStockItem.name}" is currently OUT OF STOCK. Please remove it from your selection to proceed.`,
+        });
       }
 
       const orderId = 'BMO-O-' + Math.floor(100000 + Math.random() * 900000);
@@ -649,7 +770,7 @@ export const createBooking = async (req, res) => {
 
     if (mode !== 'canteen_preorder') {
       const seatingPref = seatingPreference.toLowerCase();
-      const breakdown = restaurant.seatingBreakdown || {
+      const breakdown = restaurantObj.seatingBreakdown || {
         corner: 3,
         window: 3,
         booth: 2,
@@ -707,7 +828,7 @@ export const createBooking = async (req, res) => {
         chosenTable = allCandidates.find((t) => !bookedSet.has(t.toLowerCase()));
       }
 
-      assignedTableNumber = chosenTable || `Table T-${Math.floor(Math.random() * (restaurant.seatingCapacity?.totalTables || 15)) + 1}`;
+      assignedTableNumber = chosenTable || `Table T-${Math.floor(Math.random() * (restaurantObj.seatingCapacity?.totalTables || 15)) + 1}`;
     }
 
     const booking = await TableBooking.create({

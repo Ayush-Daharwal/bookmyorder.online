@@ -157,9 +157,9 @@ export default function RestaurantRegistrationModal({ isOpen, onClose, onSuccess
     reader.onload = (e) => {
       const img = new Image();
       img.onload = () => {
-        // Compress image using HTML Canvas: max 1600px width/height, 0.82 JPEG quality
-        const maxWidth = 1600;
-        const maxHeight = 1600;
+        // Compress image using HTML Canvas: max 1000px width/height, 0.72 JPEG quality
+        const maxWidth = 1000;
+        const maxHeight = 1000;
         let width = img.width;
         let height = img.height;
 
@@ -179,7 +179,7 @@ export default function RestaurantRegistrationModal({ isOpen, onClose, onSuccess
           canvas.height = height;
           const ctx = canvas.getContext('2d');
           ctx.drawImage(img, 0, 0, width, height);
-          const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.82);
+          const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.72);
           handlePhotoChange(photoKey, compressedDataUrl);
         } catch (canvasErr) {
           // Fallback to raw dataURL if canvas fails

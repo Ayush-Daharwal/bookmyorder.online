@@ -4,8 +4,17 @@ import { generateToken } from '../utils/jwt.js';
 import emailService from '../services/emailService.js';
 
 const getGoogleOAuthClient = () => {
-  const clientId = process.env.GOOGLE_CLIENT_ID;
+  const clientId = (process.env.GOOGLE_CLIENT_ID || '').trim();
   return clientId ? new OAuth2Client(clientId) : null;
+};
+
+// @desc    Public Auth Configuration (non-secret client identifiers)
+// @route   GET /api/auth/config
+export const getAuthConfig = (req, res) => {
+  res.set('Cache-Control', 'public, max-age=300');
+  res.json({
+    googleClientId: (process.env.GOOGLE_CLIENT_ID || '').trim(),
+  });
 };
 
 // @desc    Request Mobile OTP
@@ -266,17 +275,22 @@ export const requestEmailOtp = async (req, res) => {
     await user.save();
 
     // Send real email via EmailService
-    await emailService.sendUserEmailVerificationEmail({
+    const mailResult = await emailService.sendUserEmailVerificationEmail({
       to: targetEmail,
       userName: user.name || 'Valued Diner',
       otpCode,
       purpose: 'Identity & Email Verification',
     });
 
+    if (!mailResult?.success) {
+      return res.status(503).json({
+        message: 'Unable to deliver verification email right now. Please try again shortly or contact support.',
+      });
+    }
+
     res.json({
       success: true,
-      message: `6-Digit Email Verification OTP sent to ${targetEmail}`,
-      simulatedOtp: otpCode, // Provided for user convenience during testing
+      message: `A 6-digit verification code has been sent to ${targetEmail}. Please check your inbox (and spam folder).`,
     });
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -297,9 +311,10 @@ export const verifyEmailOtp = async (req, res) => {
       return res.status(400).json({ message: 'OTP code is required' });
     }
 
-    // Allow 123456 or actual generated OTP for easy testing
-    if (otp !== '123456' && (!user.emailOtp || user.emailOtp.code !== otp)) {
-      return res.status(400).json({ message: 'Invalid 6-digit Email OTP code. Use 123456 or generated OTP.' });
+    const allowMasterOtp = process.env.ALLOW_DEV_MASTER_OTP === 'true';
+    const isValid = (allowMasterOtp && otp === '123456') || (user.emailOtp && user.emailOtp.code === otp);
+    if (!isValid) {
+      return res.status(400).json({ message: 'Invalid 6-digit Email OTP code. Please check your email and try again.' });
     }
 
     user.isEmailVerified = true;
@@ -321,7 +336,7 @@ export const verifyEmailOtp = async (req, res) => {
 export const googleLogin = async (req, res) => {
   try {
     let { phone, role, credential, accessToken } = req.body;
-    const googleClientId = process.env.GOOGLE_CLIENT_ID;
+    const googleClientId = (process.env.GOOGLE_CLIENT_ID || '').trim();
     const oauthClient = getGoogleOAuthClient();
 
     if (!googleClientId || !oauthClient) {
@@ -486,16 +501,24 @@ export const forgotPassword = async (req, res) => {
     await user.save();
 
     if (user.email) {
-      await emailService.sendOtpEmail(user.email, otpCode, 'Password Reset');
+      const mailResult = await emailService.sendOtpEmail(user.email, otpCode, 'Password Reset');
+      if (!mailResult?.success) {
+        return res.status(503).json({
+          message: 'Unable to send password reset email right now. Please try again shortly.',
+        });
+      }
+    } else {
+      return res.status(400).json({
+        message: 'No email address is linked to this account for OTP recovery.',
+      });
     }
 
     const maskedEmail = user.email ? user.email.replace(/(.{2})(.*)(?=@)/, (gp1, gp2, gp3) => gp2 + '*'.repeat(gp3.length)) : '';
 
     res.json({
       success: true,
-      message: `Password reset OTP sent successfully to ${maskedEmail || user.phone}`,
-      simulatedOtp: otpCode, // For fast developer verification
-      target: user.email || user.phone,
+      message: `Password reset OTP sent to ${maskedEmail}. Please check your inbox (and spam folder).`,
+      target: user.email,
     });
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -525,13 +548,12 @@ export const resetPassword = async (req, res) => {
       return res.status(404).json({ message: 'Account not found.' });
     }
 
-    // Verify OTP (123456 or matching code and not expired)
-    const isMasterOtp = (otp === '123456');
+    const isMasterOtp = process.env.ALLOW_DEV_MASTER_OTP === 'true' && otp === '123456';
     const isMatchingOtp = user.passwordResetOtp && user.passwordResetOtp.code === otp;
     const isNotExpired = user.passwordResetOtp && new Date() < new Date(user.passwordResetOtp.expiresAt);
 
     if (!isMasterOtp && (!isMatchingOtp || !isNotExpired)) {
-      return res.status(400).json({ message: 'Invalid or expired OTP code. Use 123456 or the code sent to your email.' });
+      return res.status(400).json({ message: 'Invalid or expired OTP code. Please check your email or request a new code.' });
     }
 
     user.password = newPassword;
@@ -586,7 +608,7 @@ export const requestEmailLoginOtp = async (req, res) => {
     user.emailOtp = { code: otpCode, expiresAt };
     await user.save();
 
-    // Dispatch professional HTML verification email via SMTP
+    // Dispatch HTML verification email via configured email transport
     const mailResult = await emailService.sendUserEmailVerificationEmail({
       to: cleanEmail,
       userName: user.name || 'Valued Guest',
@@ -594,12 +616,15 @@ export const requestEmailLoginOtp = async (req, res) => {
       purpose: 'Fast & Secure Account Login',
     });
 
+    if (!mailResult?.success) {
+      return res.status(503).json({
+        message: 'Unable to send verification email right now. Please try again in a moment or use Google Sign-In.',
+      });
+    }
+
     res.json({
       success: true,
-      message: mailResult?.simulated
-        ? `Verification code generated for ${cleanEmail}. Use code: ${otpCode}`
-        : `A 6-digit verification code has been dispatched to ${cleanEmail}. Please check your inbox (and spam folder).`,
-      simulatedOtp: otpCode, // Fallback info for dev/testing
+      message: `A 6-digit verification code has been sent to ${cleanEmail}. Please check your inbox (and spam folder).`,
     });
   } catch (error) {
     console.error('Error in requestEmailLoginOtp:', error);
@@ -623,14 +648,14 @@ export const verifyEmailLoginOtp = async (req, res) => {
       return res.status(404).json({ message: 'No account found with this email. Please request a code first.' });
     }
 
-    // Verify 6-digit OTP code (allows '123456' for rapid developer testing)
-    const isValid = cleanOtp === '123456' || (user.emailOtp && user.emailOtp.code === cleanOtp);
+    const allowMasterOtp = process.env.ALLOW_DEV_MASTER_OTP === 'true';
+    const isValid = (allowMasterOtp && cleanOtp === '123456') || (user.emailOtp && user.emailOtp.code === cleanOtp);
     if (!isValid) {
       return res.status(400).json({ message: 'Invalid verification code. Please check your email or request a new code.' });
     }
 
     // Check expiration
-    if (user.emailOtp && user.emailOtp.expiresAt && new Date() > new Date(user.emailOtp.expiresAt) && cleanOtp !== '123456') {
+    if (user.emailOtp && user.emailOtp.expiresAt && new Date() > new Date(user.emailOtp.expiresAt) && !(allowMasterOtp && cleanOtp === '123456')) {
       return res.status(400).json({ message: 'Verification code has expired. Please request a new code.' });
     }
 

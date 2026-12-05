@@ -23,11 +23,12 @@ export default function AiFoodAssistant({ restaurantId, onOpenDetail, hide }) {
   useEffect(() => {
     const checkReceipt = () => {
       const active = !!document.querySelector('[data-receipt-modal="true"]');
-      setIsReceiptActive(active);
+      setIsReceiptActive((prev) => (prev === active ? prev : active));
     };
     checkReceipt();
-    const interval = setInterval(checkReceipt, 300);
-    return () => clearInterval(interval);
+    const observer = new MutationObserver(checkReceipt);
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
   }, []);
 
   const scrollToBottom = () => {

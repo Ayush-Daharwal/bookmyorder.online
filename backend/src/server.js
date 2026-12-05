@@ -1,5 +1,6 @@
 import express from 'express';
 import cors from 'cors';
+import compression from 'compression';
 import mongoose from 'mongoose';
 import dotenv from 'dotenv';
 import path from 'path';
@@ -38,6 +39,7 @@ import aiRoutes from './routes/aiRoutes.js';
 
 const app = express();
 app.set('trust proxy', 1);
+app.use(compression({ threshold: 1024 }));
 
 const configuredOrigins = (process.env.CORS_ORIGIN || process.env.FRONTEND_URL || '')
   .split(',')

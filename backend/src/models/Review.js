@@ -26,4 +26,6 @@ const reviewSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+reviewSchema.index({ restaurantId: 1, createdAt: -1 });
+
 export const Review = mongoose.model('Review', reviewSchema);

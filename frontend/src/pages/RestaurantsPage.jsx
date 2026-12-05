@@ -18,11 +18,17 @@ export default function RestaurantsPage({
   const [maxDistanceFilter, setMaxDistanceFilter] = useState('all'); // 'all', '3', '5', '10', '20'
   
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [selectedTier, setSelectedTier] = useState('all');
   const [sortBy, setSortBy] = useState('nearest_rating'); // 'nearest_rating', 'rating', 'discount', 'cost_low', 'cost_high'
   
   const [restaurants, setRestaurants] = useState([]);
   const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(search), 300);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   useEffect(() => {
     // Automatically detect location on mount
@@ -31,7 +37,7 @@ export default function RestaurantsPage({
 
   useEffect(() => {
     fetchData();
-  }, [selectedCity, selectedTier, sortBy, search, maxDistanceFilter, userCoords, initialSearchMode, initialDate, initialTime]);
+  }, [selectedCity, selectedTier, sortBy, debouncedSearch, maxDistanceFilter, userCoords, initialSearchMode, initialDate, initialTime]);
 
   const fetchData = async () => {
     try {
@@ -44,8 +50,8 @@ export default function RestaurantsPage({
       if (selectedTier && selectedTier !== 'all') {
         params.tier = selectedTier;
       }
-      if (search) {
-        params.search = search;
+      if (debouncedSearch) {
+        params.search = debouncedSearch;
       }
       if (sortBy) {
         params.sortBy = sortBy;
@@ -96,8 +102,8 @@ export default function RestaurantsPage({
       },
       (error) => {
         setIsDetectingLocation(false);
+        setSelectedCity((prev) => (prev === 'Bhopal' ? prev : 'Bhopal'));
         setLocationStatus('Permission denied. Defaulted to Bhopal.');
-        setSelectedCity('Bhopal');
         setTimeout(() => setLocationStatus(''), 4000);
       },
       { timeout: 10000 }
@@ -289,6 +295,8 @@ export default function RestaurantsPage({
                       <img
                         src={rest.photos?.[0] || 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&q=80&w=800'}
                         alt={rest.name}
+                        loading="lazy"
+                        decoding="async"
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                       />
 

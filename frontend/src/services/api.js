@@ -23,9 +23,10 @@ API.interceptors.request.use((config) => {
   return config;
 });
 
-// Client-Side In-Memory Cache Store for 0ms ultra-fast response
+// Client-Side In-Memory Cache & In-Flight Request Deduplication Store
 const clientCache = new Map();
-const CACHE_TTL_MS = 60 * 1000; // 1 minute
+const inflightRequests = new Map();
+const CACHE_TTL_MS = 2 * 60 * 1000; // 2 minutes
 
 export const clearClientCache = (prefix = '') => {
   if (!prefix) {
@@ -38,6 +39,7 @@ export const clearClientCache = (prefix = '') => {
 };
 
 // Auth APIs
+export const getAuthConfigApi = () => API.get('/auth/config');
 export const requestOtpApi = (phone) => API.post('/auth/request-otp', { phone });
 export const verifyOtpApi = (data) => API.post('/auth/verify-otp', data);
 export const requestEmailLoginOtpApi = (data) => API.post('/auth/request-email-login-otp', data);
@@ -51,23 +53,40 @@ export const googleLoginApi = (data) => API.post('/auth/google', data);
 export const forgotPasswordApi = (data) => API.post('/auth/forgot-password', data);
 export const resetPasswordApi = (data) => API.post('/auth/reset-password', data);
 
-// Customer APIs with Fast Client Cache
+// Customer APIs with Fast Client Cache & In-Flight Deduplication
 export const getRestaurantsApi = async (params = {}) => {
   const cacheKey = 'restaurants_' + JSON.stringify(params);
   const now = Date.now();
   const cached = clientCache.get(cacheKey);
 
   if (cached && (now - cached.timestamp < CACHE_TTL_MS)) {
-    // Background re-fetch to keep fresh
-    API.get('/customer/restaurants', { params }).then((res) => {
-      clientCache.set(cacheKey, { timestamp: Date.now(), data: res });
-    }).catch(() => {});
+    // Background re-fetch to keep fresh (deduped)
+    if (!inflightRequests.has(cacheKey)) {
+      const bgReq = API.get('/customer/restaurants', { params })
+        .then((res) => {
+          clientCache.set(cacheKey, { timestamp: Date.now(), data: res });
+          return res;
+        })
+        .catch(() => null)
+        .finally(() => inflightRequests.delete(cacheKey));
+      inflightRequests.set(cacheKey, bgReq);
+    }
     return cached.data;
   }
 
-  const res = await API.get('/customer/restaurants', { params });
-  clientCache.set(cacheKey, { timestamp: now, data: res });
-  return res;
+  if (inflightRequests.has(cacheKey)) {
+    return inflightRequests.get(cacheKey);
+  }
+
+  const req = API.get('/customer/restaurants', { params })
+    .then((res) => {
+      clientCache.set(cacheKey, { timestamp: Date.now(), data: res });
+      return res;
+    })
+    .finally(() => inflightRequests.delete(cacheKey));
+
+  inflightRequests.set(cacheKey, req);
+  return req;
 };
 
 export const getRestaurantDetailsApi = (id) => API.get(`/customer/restaurants/${id}`);
@@ -78,15 +97,32 @@ export const getRestaurantByIdApi = async (id) => {
   const cached = clientCache.get(cacheKey);
 
   if (cached && (now - cached.timestamp < CACHE_TTL_MS)) {
-    API.get(`/customer/restaurants/${id}`).then((res) => {
-      clientCache.set(cacheKey, { timestamp: Date.now(), data: res });
-    }).catch(() => {});
+    if (!inflightRequests.has(cacheKey)) {
+      const bgReq = API.get(`/customer/restaurants/${id}`)
+        .then((res) => {
+          clientCache.set(cacheKey, { timestamp: Date.now(), data: res });
+          return res;
+        })
+        .catch(() => null)
+        .finally(() => inflightRequests.delete(cacheKey));
+      inflightRequests.set(cacheKey, bgReq);
+    }
     return cached.data;
   }
 
-  const res = await API.get(`/customer/restaurants/${id}`);
-  clientCache.set(cacheKey, { timestamp: now, data: res });
-  return res;
+  if (inflightRequests.has(cacheKey)) {
+    return inflightRequests.get(cacheKey);
+  }
+
+  const req = API.get(`/customer/restaurants/${id}`)
+    .then((res) => {
+      clientCache.set(cacheKey, { timestamp: Date.now(), data: res });
+      return res;
+    })
+    .finally(() => inflightRequests.delete(cacheKey));
+
+  inflightRequests.set(cacheKey, req);
+  return req;
 };
 
 export const checkRestaurantAvailabilityApi = (id, params) => 

@@ -10,86 +10,189 @@ class EmailService {
     this.initTransporter();
   }
 
+  getSmtpCredentials() {
+    const user = (process.env.EMAIL_USER || process.env.SMTP_USER || '').trim();
+    const rawPass = process.env.EMAIL_PASS || process.env.SMTP_PASS || '';
+    const pass = rawPass.replace(/\s+/g, '');
+    return { user, pass };
+  }
+
+  createSmtpTransporter({ host, port, secure, user, pass }) {
+    return nodemailer.createTransport({
+      host,
+      port,
+      secure,
+      requireTLS: !secure,
+      connectionTimeout: 6000,
+      greetingTimeout: 6000,
+      socketTimeout: 8000,
+      auth: { user, pass },
+    });
+  }
+
   initTransporter() {
-    const user = process.env.EMAIL_USER || process.env.SMTP_USER || process.env.ADMIN_EMAIL;
-    const pass = process.env.EMAIL_PASS || process.env.SMTP_PASS;
+    const { user, pass } = this.getSmtpCredentials();
+    const customHost = (process.env.SMTP_HOST || '').trim();
+    const customPort = parseInt(process.env.SMTP_PORT || '', 10);
 
     if (user && pass) {
       try {
-        this.transporter = nodemailer.createTransport({
-          service: 'gmail',
-          pool: true,
-          maxConnections: 5,
-          maxMessages: 100,
-          connectionTimeout: 10000,
-          greetingTimeout: 10000,
-          socketTimeout: 12000,
-          auth: { user, pass },
-        });
-        console.log(`[EmailService] Configured live Gmail SMTP transporter for: ${user}`);
+        const host = customHost || 'smtp.gmail.com';
+        const port = Number.isFinite(customPort) && customPort > 0 ? customPort : 465;
+        const secure = process.env.SMTP_SECURE ? process.env.SMTP_SECURE === 'true' : port === 465;
+
+        this.transporter = this.createSmtpTransporter({ host, port, secure, user, pass });
+        console.log(`[EmailService] Configured SMTP transporter (${host}:${port}) for: ${user}`);
       } catch (err) {
         console.warn(`[EmailService] SMTP initialization failed: ${err.message}.`);
         this.transporter = null;
       }
+    } else if (process.env.RESEND_API_KEY || process.env.BREVO_API_KEY) {
+      console.log('[EmailService] Configured HTTPS email API transport.');
     } else {
-      console.log(`[EmailService] SMTP credentials missing in .env. Running in simulated fallback mode.`);
+      console.warn('[EmailService] Email credentials missing in environment (EMAIL_USER/EMAIL_PASS or RESEND_API_KEY/BREVO_API_KEY).');
     }
   }
 
-  async sendMail({ to, subject, html, text }) {
-    const user = process.env.EMAIL_USER || 'support.bookmyorder.online@gmail.com';
-    const fromName = process.env.EMAIL_FROM_NAME || 'team@bookmyorder';
-    const from = `"${fromName}" <${user}>`;
-
-    // Re-check transporter if not yet initialized
-    if (!this.transporter) {
-      this.initTransporter();
+  async sendViaHttpApi({ fromEmail, fromName, to, subject, html, text }) {
+    const resendKey = (process.env.RESEND_API_KEY || '').trim();
+    if (resendKey) {
+      const senderEmail = (process.env.EMAIL_FROM || 'onboarding@resend.dev').trim();
+      const res = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: `${fromName} <${senderEmail}>`,
+          to: [to],
+          subject,
+          html,
+          text: text || subject,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        console.log(`[EmailService] Resend email delivered to ${to}: ${data.id || 'ok'}`);
+        return { success: true, messageId: data.id, simulated: false };
+      }
+      throw new Error(data.message || `Resend HTTP ${res.status}`);
     }
 
-    if (this.transporter) {
-      try {
-        const info = await this.transporter.sendMail({
-          from,
-          to,
+    const brevoKey = (process.env.BREVO_API_KEY || '').trim();
+    if (brevoKey) {
+      const senderEmail = (process.env.EMAIL_FROM || fromEmail || 'support.bookmyorder.online@gmail.com').trim();
+      const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          'api-key': brevoKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          sender: { name: fromName, email: senderEmail },
+          to: [{ email: to }],
           subject,
-          text: text || subject,
-          html,
-        });
-        console.log(`[EmailService] Real email successfully delivered to ${to}: ${info.messageId}`);
-        return { success: true, messageId: info.messageId, simulated: false };
-      } catch (err) {
-        console.warn(`[EmailService] Pooled SMTP error for ${to}: ${err.message}. Retrying fresh connection...`);
+          htmlContent: html,
+          textContent: text || subject,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        console.log(`[EmailService] Brevo email delivered to ${to}: ${data.messageId || 'ok'}`);
+        return { success: true, messageId: data.messageId, simulated: false };
+      }
+      throw new Error(data.message || `Brevo HTTP ${res.status}`);
+    }
+
+    return null;
+  }
+
+  async sendMail({ to, subject, html, text }) {
+    const { user, pass } = this.getSmtpCredentials();
+    const fromEmail = user || 'support.bookmyorder.online@gmail.com';
+    const fromName = (process.env.EMAIL_FROM_NAME || 'team@bookmyorder').trim();
+    const from = `"${fromName}" <${fromEmail}>`;
+
+    // 1. Prefer HTTPS Email API if configured (port 443 — never blocked on Render)
+    if (process.env.RESEND_API_KEY || process.env.BREVO_API_KEY) {
+      try {
+        const httpResult = await this.sendViaHttpApi({ fromEmail, fromName, to, subject, html, text });
+        if (httpResult) return httpResult;
+      } catch (httpErr) {
+        console.error(`[EmailService] HTTPS email API delivery failed for ${to}: ${httpErr.message}`);
+      }
+    }
+
+    // 2. Try SMTP transport (465 SSL, with automatic 587 STARTTLS fallback)
+    if (user && pass) {
+      if (!this.transporter) {
+        this.initTransporter();
+      }
+
+      if (this.transporter) {
         try {
-          if (typeof this.transporter.close === 'function') this.transporter.close();
-          this.transporter = null;
-          this.initTransporter();
-          if (this.transporter) {
-            const retryInfo = await this.transporter.sendMail({
+          const info = await this.transporter.sendMail({
+            from,
+            to,
+            subject,
+            text: text || subject,
+            html,
+          });
+          console.log(`[EmailService] Real email successfully delivered to ${to}: ${info.messageId}`);
+          return { success: true, messageId: info.messageId, simulated: false };
+        } catch (err) {
+          console.warn(`[EmailService] Primary SMTP error for ${to}: ${err.message}. Trying port 587 STARTTLS fallback...`);
+          try {
+            const fallbackHost = (process.env.SMTP_HOST || 'smtp.gmail.com').trim();
+            const fallbackTransporter = this.createSmtpTransporter({
+              host: fallbackHost,
+              port: 587,
+              secure: false,
+              user,
+              pass,
+            });
+            const retryInfo = await fallbackTransporter.sendMail({
               from,
               to,
               subject,
               text: text || subject,
               html,
             });
-            console.log(`[EmailService] Retry email delivered to ${to}: ${retryInfo.messageId}`);
+            this.transporter = fallbackTransporter;
+            console.log(`[EmailService] Fallback SMTP (587) email delivered to ${to}: ${retryInfo.messageId}`);
             return { success: true, messageId: retryInfo.messageId, simulated: false };
+          } catch (retryErr) {
+            console.error(`[EmailService] SMTP delivery failed to ${to}: ${retryErr.message}`);
+            if (process.env.ALLOW_SIMULATED_OTP !== 'true') {
+              return {
+                success: false,
+                simulated: false,
+                error: retryErr.message,
+              };
+            }
           }
-        } catch (retryErr) {
-          console.error(`[EmailService] SMTP delivery error to ${to}: ${retryErr.message}.`);
         }
       }
     }
 
-    // Fallback Simulated Email Logging
-    console.log(`\n================== 📧 BOOKMYORDER EMAIL DISPATCH 📧 ==================`);
-    console.log(`FROM: ${from}`);
-    console.log(`TO: ${to}`);
-    console.log(`SUBJECT: ${subject}`);
-    console.log(`TIME: ${new Date().toISOString()}`);
-    console.log(`CONTENT PREVIEW: ${text || subject}`);
-    console.log(`=======================================================================\n`);
+    // 3. Simulated fallback ONLY when explicitly enabled for local offline testing
+    if (process.env.ALLOW_SIMULATED_OTP === 'true') {
+      console.log(`\n================== 📧 BOOKMYORDER EMAIL DISPATCH (SIMULATED) 📧 ==================`);
+      console.log(`FROM: ${from}`);
+      console.log(`TO: ${to}`);
+      console.log(`SUBJECT: ${subject}`);
+      console.log(`TIME: ${new Date().toISOString()}`);
+      console.log(`CONTENT PREVIEW: ${text || subject}`);
+      console.log(`=======================================================================\n`);
+      return { success: true, simulated: true, to, subject };
+    }
 
-    return { success: true, simulated: true, to, subject };
+    return {
+      success: false,
+      simulated: false,
+      error: 'Email service is not configured on the server (set EMAIL_USER/EMAIL_PASS or RESEND_API_KEY/BREVO_API_KEY).',
+    };
   }
 
   // ==============================================================
